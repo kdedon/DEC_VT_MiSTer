@@ -1,0 +1,8 @@
+`verilator_config
+// Simulation copy of the vendored SDRAM controller (linted upstream).
+lint_off -file "obj_dir/sdram/*"
+lint_off -file "*/obj_dir/sdram/*"
+// Vendor-derived code in the burst controller copy
+lint_off -rule WIDTHTRUNC -file "rtl/shell/sdram_bm.sv"
+lint_off -rule UNUSEDPARAM -file "rtl/shell/sdram_bm.sv"
+lint_off -rule UNUSEDSIGNAL -file "rtl/shell/sdram_bm.sv" -match "*baddr*"

@@ -1,0 +1,11 @@
+Vendored RTL, unmodified.
+
+sdram/sdram.sv
+  repo     https://github.com/MiSTer-devel/NeoGeo_MiSTer
+  path     rtl/mem/sdram.sv
+  commit   227d4f418fd908a66712329400a6f619ca4fee77
+  sha256   9e81ce0fdafb5f3393d5e129a658bd3044ee12ddc030af9cbd5ad6cd71da7720
+  licence  GPL-3.0-or-later, Copyright (c) 2015-2019 Sorgelig
+  use      rtl/shell/vt_sdram.sv.  Simulation and lint use a patched copy
+           (tb/common/sdram_sim.patch, from the C900 core) made at build
+           time in obj_dir/sdram; the source here is never edited.
