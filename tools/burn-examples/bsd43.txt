@@ -1,0 +1,13 @@
+
+
+
+4.3 BSD UNIX (marlin) (tty00)
+
+login: root
+Password:
+Last login: Tue Mar 14 09:41:22 on tty00
+4.3 BSD UNIX #1: Fri Jun  6 19:55:29 PDT 1986
+
+Welcome to marlin.
+
+#

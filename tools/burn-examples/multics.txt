@@ -1,0 +1,8 @@
+
+Multics MR12.5: Halcyon Labs, System H (Channel d.h012)
+Load = 42.0 out of 90.0 units: users = 17, 03/14/89 0941.5 est Tue
+l Smith
+Password:
+Smith.SysAdmin logged in 03/14/89 0941.7 est Tue from ASCII terminal "none".
+r 09:41 0.536 46
+

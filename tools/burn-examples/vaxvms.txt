@@ -1,0 +1,12 @@
+
+
+                    Welcome to VAX/VMS V5.4 on node ORCHID
+
+
+Username: SYSTEM
+Password:
+        Welcome to VAX/VMS version V5.4 on node ORCHID
+    Last interactive login on Tuesday, 14-MAR-1989 09:41
+    Last non-interactive login on Monday, 13-MAR-1989 23:05
+
+$

@@ -1,0 +1,10 @@
+
+RSTS V10.1-L 14-Mar-89 09:41 AM
+
+User: 1,2
+Password:
+
+Last interactive login on 14-Mar-89, 09:41 AM at KB0:
+Last non-interactive login on 13-Mar-89, 11:05 PM
+
+$
