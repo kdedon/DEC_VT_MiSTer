@@ -1,0 +1,20 @@
+`verilator_config
+// The MiSTer framework is linted upstream.
+lint_off -file "sys/*"
+lint_off -rule PROCASSWIRE -file "sys/*"
+lint_off -rule BLKANDNBLK -file "sys/*"
+lint_off -rule UNOPTFLAT -file "sys/*"
+lint_off -file "obj_dir/lint/*"
+lint_off -rule DECLFILENAME -file "lint/emu_stubs.sv"
+lint_off -rule DECLFILENAME -file "DEC_VT.sv"
+lint_off -rule PINMISSING -file "DEC_VT.sv"
+lint_off -rule PINCONNECTEMPTY -file "DEC_VT.sv"
+lint_off -rule PINCONNECTEMPTY
+lint_off -file "obj_dir/sdram/*"
+// Vector-level only: the DUART echo path (RXD to TXD) and the router share
+// the t_rxd/t_txd vectors; no bit feeds itself (loopback TXD is registered).
+lint_off -rule UNOPTFLAT -file "rtl/shell/vt_ports.sv"
+// Vendor-derived code in the burst controller copy
+lint_off -rule WIDTHTRUNC -file "rtl/shell/sdram_bm.sv"
+lint_off -rule UNUSEDPARAM -file "rtl/shell/sdram_bm.sv"
+lint_off -rule UNUSEDSIGNAL -file "rtl/shell/sdram_bm.sv" -match "*baddr*"
