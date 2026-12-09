@@ -1,0 +1,242 @@
+--- run520t.c
++++ run510.c
+@@ -22,7 +22,7 @@
+ #include "asic_int.h"
+ #include "tasklog.h"
+ 
+-#define MHZ_CYC 1666667L	/* 20 MHz / 12 */
++#define MHZ_CYC 1333333L	/* VT510: XTAL 16 MHz (86.67 MHz x 12/65), 65 clocks per machine cycle */
+ #define T0_HZ (T0_2MIN * 255 / 120)	/* 38 235 Hz on the T0 pin */
+ 
+ volatile u8 fw_frame, fw_comm_ev[3];
+@@ -31,7 +31,7 @@
+ static int rsync;
+ static int iwa = -1, iwv = -1;
+ static long long pcf = -1, pct = -1;
+-static long long s_t0 = 2266, s_fr = 1087680;
++static long long s_t0 = 2640, s_fr = 416L * 2640;
+ static uint8_t rom[0x80000];
+ u8 *rom_bank[ROM_BANKS];
+ static FILE *blog;
+@@ -184,7 +184,6 @@
+ 		xoff_in[ch] = c == 0x13;
+ 	if (comm_out[ch])
+ 		fputc(c, comm_out[ch]);
+-	txpend[ch] = 1;
+ }
+ 
+ void pl_comm_cfg(int ch)
+@@ -244,7 +243,7 @@
+  * 0000-0FFF -> (VID_BB << 11) + a, 1000-17FF -> (VID_BF << 11) + (a - 1000);
+  * VID_BB 0 and VID_BF 2 are the identity.
+  */
+-static int nowin = -1;
++static int nowin = 1;
+ static uint16_t xmap(uint16_t a)
+ {
+ 	if (nowin < 0)
+@@ -260,7 +259,7 @@
+ 
+ static int tl_on;
+ 
+-static uint8_t xrd(uint16_t a)
++static uint8_t xrd520(uint16_t a)
+ {
+ 	uint8_t v;
+ 
+@@ -288,6 +287,8 @@
+ 
+ static int xpipe(uint16_t a)
+ {
++	if (a >= 0x7F80 && a < 0x7FC0)
++		return 1;
+ 	if (a >= 0x7F80 && a < 0x8000)
+ 		return 0;
+ 	if (a >= 0x8000 && (mem_page & 0x80))
+@@ -295,7 +296,7 @@
+ 	return 1;
+ }
+ 
+-static void xwr(uint16_t a, uint8_t v)
++static void xwr520(uint16_t a, uint8_t v)
+ {
+ 	if (a < 0x7F80) {
+ 		if (watch_a && a == watch_a) {
+@@ -399,10 +400,130 @@
+ 	if (xfont_slot[mem_page]) XFONT_MARK(xfont_slot[mem_page] - 1, a - 0x8000);
+ }
+ 
++/*
++ * VT510 gate array (research/vt510-firmware.md section 3): registers at
++ * 7FC0-7FFF (7F80-7FBF is DRAM), mapped onto the VT520 model's registers:
++ * D5 blitter command (98/9A/B8 = 9C/9E/BC), C9 window page (08 = ROM),
++ * C8 row format (b7:4 lines - 1), CF b4 132 columns, b3 blink, FC-FE
++ * parallel port; D0/D2/D3 kept only.
++ */
++static uint8_t v510[64];
++static unsigned long long v510_busy;	/* P1.0 low (blitter busy) until this cycle */
++static void v510_fmt(void)
++{
++	uint8_t c8 = v510[0x08], cf = v510[0x0F], f = (uint8_t)(c8 >> 4);
++	uint8_t rh = (uint8_t)(f < 7 ? 8 : f + 1);
++
++	xwr520(0x7FB8, f);
++	xwr520(0x7FB2, (uint8_t)((rh - 2) << 4 | (cf & 0x10 ? 8 : 0)));
++	xwr520(0x7FB1, (uint8_t)(cf & 0x08));
++}
++
++/* Transmitter status in 7FDB (comm1) / 7FDA (comm2): b3 room for a byte
++   (two-byte buffer), b2 empty; 0 while the channel is off (ED/E2 b0).
++   A byte takes 10 bit times. */
++static const long v510_rate[16] = {
++	300L, 600L, 1200L, 2400L, 4800L, 9600L, 19200L, 38400L,
++	57600L, 76800L, 115200L, 9600L, 9600L, 9600L, 9600L, 9600L
++};
++static int v510_txn[2];
++static unsigned long long v510_txt[2];
++static void v510_txrun(int n)
++{
++	long bt = MHZ_CYC * 10 / v510_rate[asic_reg[n ? 0x61 : 0x6C] & 15];
++
++	while (v510_txn[n] && cpu.cycles >= v510_txt[n]) {
++		if (v510_txn[n]-- == 2)
++			asic_comm_txok(n ? 2 : 0);	/* TX cause, INT1 */
++		v510_txt[n] += (unsigned long long)bt;
++	}
++}
++static uint8_t v510_txst(int n)
++{
++	uint8_t s = 0;
++
++	if (!(asic_reg[n ? 0x62 : 0x6D] & 1))
++		return 0;
++	v510_txrun(n);
++	if (v510_txn[n] < 2)
++		s |= 0x08;
++	if (v510_txn[n] == 0)
++		s |= 0x04;
++	return s;
++}
++static void v510_tx(int n)
++{
++	v510_txrun(n);
++	if (v510_txn[n] == 0)
++		v510_txt[n] = cpu.cycles + (unsigned long long)(MHZ_CYC * 10 / v510_rate[asic_reg[n ? 0x61 : 0x6C] & 15]);
++	if (v510_txn[n] < 2)
++		v510_txn[n]++;
++	if (v510_txn[n] < 2)
++		asic_comm_txok(n ? 2 : 0);
++}
++
++static uint8_t xrd(uint16_t a)
++{
++	uint8_t r = (uint8_t)a;
++
++	if (a < 0x7F80 || a >= 0x8000)
++		return xrd520(a);
++	if (a < 0x7FC0)
++		return xram[a];
++	switch (r) {
++	case 0xC8: case 0xC9: case 0xCF: case 0xD0: case 0xD2: case 0xD3: case 0xD5:
++		return v510[r & 0x3F];
++	case 0xFC: case 0xFD: case 0xFE:
++		return xrd520((uint16_t)(0x7FAD + r - 0xFC));
++	case 0xDB: case 0xDA:
++		return (uint8_t)((xrd520(a) & ~0x0C) | v510_txst(r == 0xDA));
++	}
++	return xrd520(a);
++}
++
++static void xwr(uint16_t a, uint8_t v)
++{
++	uint8_t r = (uint8_t)a;
++
++	if (a < 0x7F80 || a >= 0x8000) {
++		xwr520(a, v);
++		return;
++	}
++	if (a < 0x7FC0) {
++		xram[a] = v;
++		return;
++	}
++	v510[r & 0x3F] = v;
++	switch (r) {
++	case 0xC9:
++		xwr520(0x7FB6, (uint8_t)(v & 8 ? 0x80 : v & 3));
++		return;
++	case 0xD5:
++		xwr520(0x7FC9, (uint8_t)((v & 0x0C) == 0x08 ? v | 4 : v));
++		v510_busy = cpu.cycles + 8;	/* the firmware waits for busy, then idle */
++		return;
++	case 0xC8: case 0xCF:
++		if (rtf) fprintf(rtf, "%llu %X:%04X W %02X %02X\n", (unsigned long long)cpu.cycles, cpu.bank, cpu.pc, r, v);
++		v510_fmt();
++		return;
++	case 0xD0: case 0xD2: case 0xD3:
++		if (rtf) fprintf(rtf, "%llu %X:%04X W %02X %02X\n", (unsigned long long)cpu.cycles, cpu.bank, cpu.pc, r, v);
++		return;
++	case 0xFC: case 0xFD: case 0xFE:
++		xwr520((uint16_t)(0x7FAD + r - 0xFC), v);
++		return;
++	case 0xEE: case 0xE3:
++		xwr520(a, v);
++		v510_tx(r == 0xE3);
++		return;
++	}
++	xwr520(a, v);
++}
++
+ static uint8_t p1_pins(uint8_t latch)
+ {
+ 	(void)latch;
+-	return p1_rd();
++	return (uint8_t)(p1_rd() & (cpu.cycles < v510_busy ? 0xFE : 0xFF));
+ }
+ 
+ static void p1_out(uint8_t v)
+@@ -410,9 +531,21 @@
+ 	p1_wr(v);
+ }
+ 
++static int int1(void);
+ static int p3_pins(void)
+ {
+-	return getenv("P3") ? (int)strtol(getenv("P3"), 0, 16) : 0xFF;
++	/* P3.4 = hsync, low for the first 264 of 2640 clocks of a line (the
++	   line timer s_t0 counts its falling edges); P3.2/P3.3 = INT0/INT1 */
++	long long ph = (long long)cpu.cycles * 65 % 2640;
++	int v = getenv("P3") ? (int)strtol(getenv("P3"), 0, 16) : 0xFF;
++
++	if (ph < 264)
++		v &= ~0x10;
++	if (asic_int0())
++		v &= ~0x04;
++	if (int1())
++		v &= ~0x08;
++	return v;
+ }
+ 
+ static long tr_hits;
+@@ -435,6 +568,8 @@
+ 
+ static int int1(void)
+ {
++	v510_txrun(0);
++	v510_txrun(1);
+ 	return asic_int1();
+ }
+ 
+@@ -637,10 +772,10 @@
+ 			t0_n = 0;
+ 		}
+ 		if (rsync) {
+-			long long ck = (long long)cpu.cycles * 52;
+-			while (ck >= s_t0) { i51_t0_pulses(&cpu, 1); s_t0 += 2266; }
++			long long ck = (long long)cpu.cycles * 65;
++			while (ck >= s_t0) { i51_t0_pulses(&cpu, 1); s_t0 += 2640; }
+ 			if (ck >= s_fr) {
+-				s_fr += 1203246;
++				s_fr += (v510[0x0F] & 0x80 ? 547L : 456L) * 2640;
+ 				asic_frame();
+ 				fw_frame = 0;
+ 				kbd_frame = 1;

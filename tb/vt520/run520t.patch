@@ -1,0 +1,86 @@
+--- run520.c
++++ run520t.c
+@@ -22,11 +22,16 @@
+ #include "asic_int.h"
+ #include "tasklog.h"
+ 
+-#define MHZ_CYC 1203333L	/* 14.44 MHz / 12 */
++#define MHZ_CYC 1666667L	/* 20 MHz / 12 */
+ #define T0_HZ (T0_2MIN * 255 / 120)	/* 38 235 Hz on the T0 pin */
+ 
+ volatile u8 fw_frame, fw_comm_ev[3];
+ static struct i51 cpu;
++static FILE *rtf;
++static int rsync;
++static int iwa = -1, iwv = -1;
++static long long pcf = -1, pct = -1;
++static long long s_t0 = 2266, s_fr = 1087680;
+ static uint8_t rom[0x80000];
+ u8 *rom_bank[ROM_BANKS];
+ static FILE *blog;
+@@ -267,6 +272,7 @@
+ 	}
+ 	if (a < 0x8000) {
+ 		v = asic_rd(a);
++		if (rtf) fprintf(rtf, "%llu %X:%04X R %02X %02X\n", (unsigned long long)cpu.cycles, cpu.bank, cpu.pc, a & 0xFF, v);
+ 		if (tl_on)
+ 			tl_x(0, TL_REG(a & 0x7F), v, v, a);
+ 		return v;
+@@ -348,6 +354,7 @@
+ 			}
+ 		}
+ 		regcount[a & 0x7F]++;
++		if (rtf) fprintf(rtf, "%llu %X:%04X W %02X %02X\n", (unsigned long long)cpu.cycles, cpu.bank, cpu.pc, a & 0xFF, v);
+ 		if (getenv("ALLREG")) {
+ 			static long long lo = -1, hi;
+ 			if (lo < 0) {
+@@ -550,6 +557,10 @@
+ 		}
+ 	}
+ 	kqlog = getenv("KQ") != NULL;
++	rsync = getenv("RSYNC") != 0;
++	if (getenv("PCF")) { pcf = atoll(getenv("PCF")); pct = atoll(getenv("PCT")); }
++	if (getenv("IW")) iwa = (int)strtol(getenv("IW"), 0, 16);
++	if (getenv("RTRACE")) rtf = fopen(getenv("RTRACE"), "w");
+ 	if (getenv("WX")) watch_a = (unsigned)strtol(getenv("WX"), 0, 16);
+ 	load(romp, rom, sizeof rom);
+ 	for (i = 0; i < ROM_BANKS; i++)
+@@ -601,6 +612,8 @@
+ 		i51_step(&cpu);
+ 		if (tl_on)
+ 			tl_step();
++		if ((long long)cpu.cycles >= pcf && (long long)cpu.cycles <= pct) fprintf(stderr, "PC %llu %X:%04X A=%02X\n", (unsigned long long)cpu.cycles, cpu.bank, pc0, cpu.sfr[0x60]);
++		if (iwa >= 0 && cpu.iram[iwa] != iwv) { iwv = cpu.iram[iwa]; fprintf(stderr, "IRAM %02X <= %02X at MC %llu pc %X:%04X\n", iwa, iwv, (unsigned long long)cpu.cycles, cpu.bank, pc0); }
+ 		if (pch && ms >= pch_ms)
+ 			pch[(cpu.bank & 7) << 16 | pc0]++;
+ 		/* T0 interrupts per time-of-day second: an entry at the T0
+@@ -622,7 +635,19 @@
+ 			tod_n = t0_n;
+ 			t0_n = 0;
+ 		}
+-		if ((long long)cpu.cycles >= next_t0) {
++		if (rsync) {
++			long long ck = (long long)cpu.cycles * 52;
++			while (ck >= s_t0) { i51_t0_pulses(&cpu, 1); s_t0 += 2266; }
++			if (ck >= s_fr) {
++				s_fr += 1203246;
++				asic_frame();
++				fw_frame = 0;
++				kbd_frame = 1;
++				video_frame();
++				if (vid_dirty) { vid_dirty = 0; video_update(); }
++			}
++		}
++		if (!rsync && (long long)cpu.cycles >= next_t0) {
+ 			t0_acc += T0_HZ * 64;
+ 			next_t0 += 64;
+ 			while (t0_acc >= MHZ_CYC) {
+@@ -630,7 +655,7 @@
+ 				i51_t0_pulses(&cpu, 1);
+ 			}
+ 		}
+-		if ((long long)cpu.cycles >= next_frame) {
++		if (!rsync && (long long)cpu.cycles >= next_frame) {
+ 			next_frame += MHZ_CYC / 70;
+ 			asic_frame();
+ 			fw_frame = 0;	/* the ROM takes its frame from 7FFB bit 4 */

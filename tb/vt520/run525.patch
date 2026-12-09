@@ -1,0 +1,104 @@
+--- xmem.h
++++ xmem.h
+@@ -23,8 +23,10 @@
+  */
+ #define XRAM_SIZE 32768L
+ #define XPAGE_SIZE 32768L
+-#define XPAGES 16		/* index space of MEM_PAGE & 0Fh */
+-#define XPAGES_FITTED 12	/* pages 00-0B hold DRAM (384 KB); 0C-0F absent */
++#define XPAGES 64
++#ifndef XPAGES_FITTED
++#define XPAGES_FITTED 36
++#endif
+ 
+ extern u8 xram[XRAM_SIZE];
+ extern u8 *xpage[XPAGES];	/* DRAM pages behind the 8000-FFFF window;
+--- xmem_pages.c
++++ xmem_pages.c
+@@ -3,7 +3,10 @@
+  */
+ #include "xmem.h"
+ 
+-static u8 dram[XPAGES_FITTED][XPAGE_SIZE];
++static u8 dram[XPAGES][XPAGE_SIZE];
++#ifndef PRESENT
++#define PRESENT(i) ((i) < XPAGES_FITTED)
++#endif
+ 
+ /* the firmware's window pointers, when it is linked in */
+ extern void xmap_upd(void) __attribute__((weak));
+@@ -13,7 +16,7 @@
+ 	int i;
+ 
+ 	for (i = 0; i < XPAGES; i++)
+-		xpage[i] = i == 4 ? xram : i < XPAGES_FITTED ? dram[i] : 0;
++		xpage[i] = i == 4 ? xram : PRESENT(i) ? dram[i] : 0;
+ 	if (xmap_upd)
+ 		xmap_upd();
+ }
+--- vmodel.c
++++ vmodel.c
+@@ -38,6 +38,8 @@
+ u8 rowmap[VBANKS][VROWS];		/* pool index, or NOROW */
+ u8 rowbank[VROWS];			/* bank last written at this C4 */
+ u8 vrow_rend[VPOOL];
++u8 vcf[VPOOL][VCOLS];
++int vcf_k(const struct vcell *p) { int k; for (k = 0; k < VPOOL; k++) if (vpool[k] == p) return k; return -1; }
+ u16 vrow_ver[VPOOL];
+ static u8 dlo[VPOOL], dhi[VPOOL];	/* columns changed since dver */
+ static u16 dver[VPOOL];
+@@ -255,7 +257,9 @@
+ {
+ 	u8 x;
+ 
++	int kk = vcf_k(p);
+ 	for (x = 0; x < VCOLS; x++) {
++		if (kk >= 0) vcf[kk][x] = 0;
+ 		p[x].ch = 0;
+ 		p[x].at = 0;
+ 		p[x].sel = 0;
+@@ -338,6 +342,7 @@
+ 		if (x >= VCOLS)
+ 			break;
+ 		p[x] = c;
++		vcf[k][x] = R(0x4F);
+ 		c.fl |= CF_CONT;
+ 	}
+ 	if (vrow_rend[k] != R(0x4E)) {
+@@ -426,8 +431,10 @@
+ 		k = row_of(bank, r, 1);
+ 		rowbank[r] = bank;
+ 		p = vpool[k];
+-		for (i = 0, x = x0; i < w && x < VCOLS; i++, x++)
++		for (i = 0, x = x0; i < w && x < VCOLS; i++, x++) {
+ 			p[x] = c;
++			vcf[k][x] = R(0x4F);
++		}
+ 		if (x0 == 0 && w >= 80)
+ 			vrow_blk[k] = (u8)((c.at & 0x40) != 0);
+ 		if (x0 == 0 && w >= 80 && vrow_rend[k]) {
+@@ -463,7 +470,7 @@
+ 			a = (u8)(down ? sx - i : sx + i);
+ 			b = (u8)(down ? dx - i : dx + i);
+ 			if (a < VCOLS && b < VCOLS)
+-				pd[b] = ps ? ps[a] : blank;
++				{ pd[b] = ps ? ps[a] : blank; vcf[kd][b] = ps ? vcf[ks][a] : 0; }
+ 		}
+ 		touch(kd, down ? (u8)(dx - w + 1) : dx, down ? dx : (u8)(dx + w - 1));
+ 	}
+--- vmodel.c
++++ vmodel.c
+@@ -36,6 +36,13 @@
+ 			fputc((p[x].fl & CF_SOFT) ? '?' : (ch >= 0x20 && ch < 0x7F) ? ch : ch ? '.' : ' ', f);
+ 		}
+ 		fputc('\n', f);
++		if (getenv("VT_CF") && p) {
++			extern u8 vcf[][VCOLS]; extern int vcf_k(const struct vcell *);
++			int kk = vcf_k(p);
++			fprintf(f, "CF");
++			for (x = 0; x < VCOLS && kk >= 0; x++) fprintf(f, " %02X%02X", p[x].at, vcf[kk][x]);
++			fputc('\n', f);
++		}
+ 		if (getenv("VT_ATTR")) {
+ 			int x0 = 0;
+ 

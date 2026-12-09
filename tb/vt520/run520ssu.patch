@@ -1,0 +1,35 @@
+--- run520t.c
++++ run520s.c
+@@ -178,8 +178,15 @@
+ static FILE *comm_out[3];
+ static int xoff_in[3];		/* FLOW: the last flow byte sent was XOFF */
+ 
++void ssu_open(const char *, const char *);
++void ssu_rx(int, long long);
++int ssu_tx(long long);
++static int ssu_on;
++#define SSU_US ((long long)(cpu.cycles * 1000000.0 / MHZ_CYC))
+ void pl_comm_tx(int ch, u8 c)
+ {
++	if (ssu_on && ch == 0)
++		ssu_rx(c, SSU_US);
+ 	if (c == 0x13 || c == 0x11)
+ 		xoff_in[ch] = c == 0x13;
+ 	if (comm_out[ch])
+@@ -559,6 +566,7 @@
+ 	}
+ 	kqlog = getenv("KQ") != NULL;
+ 	rsync = getenv("RSYNC") != 0;
++	if (getenv("SSU")) { ssu_open(getenv("SSU"), getenv("SSULOG")); ssu_on = 1; }
+ 	if (getenv("PCF")) { pcf = atoll(getenv("PCF")); pct = atoll(getenv("PCT")); }
+ 	if (getenv("IW")) iwa = (int)strtol(getenv("IW"), 0, 16);
+ 	if (getenv("RTRACE")) rtf = fopen(getenv("RTRACE"), "w");
+@@ -676,6 +684,8 @@
+ 					txpend[c] = 0;
+ 					asic_comm_txok(c);
+ 				}
++			if (ssu_on && (c = ssu_tx(SSU_US)) >= 0)
++				asic_comm_rx(0, (u8)c);
+ 			while (ikev < nkev && kev[ikev].t <= ms) {
+ 				kbd_key(kev[ikev].code, kev[ikev].make);
+ 				ikev++;

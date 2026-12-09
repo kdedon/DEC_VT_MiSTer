@@ -1,0 +1,92 @@
+--- i51.c
++++ i51.c
+@@ -33,7 +33,7 @@
+ {
+ 	c->p1_latch = v;
+ 	S(SFR_P1) = v;
+-	c->bank = (v >> 4) & 7;
++	c->bank = (v >> 7 & 1) | (v >> 5 & 2) | (v >> 3 & 4);
+ 	if (c->p1_out)
+ 		c->p1_out(v);
+ }
+@@ -200,7 +200,10 @@
+ 	if (!(S(SFR_TCON) & 0x10))
+ 		return;
+ 	while (n-- > 0) {
+-		if (++S(SFR_TL0) == 0) {
++		if ((S(SFR_TMOD) & 3) == 1) {	/* 16-bit counter */
++			if (++S(SFR_TL0) == 0 && ++S(SFR_TH0) == 0)
++				S(SFR_TCON) |= 0x20;
++		} else if (++S(SFR_TL0) == 0) {
+ 			S(SFR_TL0) = S(SFR_TH0);
+ 			S(SFR_TCON) |= 0x20;
+ 		}
+--- vmodel.c
++++ vmodel.c
+@@ -553,7 +553,7 @@
+ 
+ int video_rows(u8 *c4, u8 *flags, int max)
+ {
+-	u16 base = (u16)((R(0x31) & 2) ? 0x7E80 : 0x7E00);
++	u16 base = 0;
+ 	int i;
+ 
+ 	for (i = 0; i < max && i < 64; i++) {
+@@ -664,11 +664,32 @@
+ 		if ((ch == 0 && !(c->fl & CF_SOFT)) || (at & 0x08)
+ 		    || ((at & 0x40) && vid_blink))
+ 			continue;
+-		slot = (u8)(sb[at & 3] + (ch >> 5));
+-		pg = (u8)(((c->fl & CF_SOFT) ? 2 : 0) + ((ch >> 4) & 1));
+-		if (slot >= 0x50 || (f = fontram[pg]) == 0)
++		/* VT510: glyph n = (C1 & 3) << 8 | char, 16 lines, at DRAM page 3
++		   4000h + ((n & 7) * 16 + line) * 80h + (n >> 3).  Soft cells
++		   (B8, F8): DRAM page C2, line C1 + line, column char.  Pixels
++		   8-9 at 50h + column / 2, or 7Ch + column bit 1 for columns 78-7B. */
++		if (c->fl & CF_SOFT) {
++			if ((f = xpage[c->fl & 7]) == 0 || c->sel > 0xF0)
++				continue;
++			r->gm = f + (u16)(c->sel * 0x80 + ch);
++			r->geo = (u16)((ch >= 0x78 ? 0x7C + ((ch >> 1) & 1) : (0x50 + (ch >> 1)) & 0x7F) - ch);
++			if (ch & 1)
++				r->fl = (u8)(fl | RC_ESH);
+ 			continue;
+-		r->gm = f + (u16)((ch & 15) * 0x800 + slot);
++		}
++		if ((c->sel & 3) == 3 || (f = xpage[3]) == 0)
++			continue;
++		/* 132 columns: 6-dot glyph n in pixels 2-7 of byte n & 7Fh,
++		   line ((n >> 7) + 2) * 16 + line. */
++		if (G.cw == 7) {
++			r->gm = f + (u16)(0x5000 + ((c->sel & 3) * 2 + (ch >> 7)) * 0x800 + (ch & 0x7F));
++			r->geo = 0;
++			continue;
++		}
++		slot = (u8)((c->sel & 3) * 0x20 + (ch >> 3));
++		if (slot >= 0x50 || (f = xpage[3]) == 0)
++			continue;
++		r->gm = f + (u16)(0x4000 + (ch & 7) * 0x800 + slot);
+ 		r->geo = (u16)(0x50 + (slot >> 1) - slot);
+ 		if (slot & 1)
+ 			r->fl = (u8)(fl | RC_ESH);
+@@ -689,6 +710,8 @@
+ 		v = 0;
+ 		if ((g = c->gm) != 0) {
+ 			v = (u16)(g[lo80] | ((g[lo80 + c->geo] >> ((fl & RC_ESH) ? 4 : 0)) & 3) << 8);
++			if (mode & RZ_NARROW)
++				v = (u16)(g[lo80] >> 2);
+ 			if (fl & RC_BOLD)
+ 				v |= (u16)(v << 1);
+ 			if ((fl & RC_UL) && (mode & RZ_UL))
+--- asic.c
++++ asic.c
+@@ -331,8 +331,7 @@
+ 		comm_ntx[n]++;
+ 		c->txbusy = 1;
+ 		if (asic_reg[creg[n].mode] & 0x20) {	/* local loopback */
+-			asic_comm_rx(n, v);
+-			c->txbusy = 0;
++			asic_comm_rx(n, v);	/* VT510: the caller times the transmitter */
+ 		} else
+ 			pl_comm_tx(n, v);
+ 		mirror(n);

@@ -1,0 +1,16 @@
+# Set-Up > Session > Save settings for all (+keys): <ms> <set 2 hex> <1 make | 0 break> [e0]
+# F3 (first key after power-up), Down, Right, Down x3, Return
+13000 04 1
+13100 04 0
+14500 72 1 e0
+14600 72 0 e0
+14900 74 1 e0
+15000 74 0 e0
+15300 72 1 e0
+15400 72 0 e0
+15700 72 1 e0
+15800 72 0 e0
+16100 72 1 e0
+16200 72 0 e0
+16500 5A 1
+16600 5A 0
