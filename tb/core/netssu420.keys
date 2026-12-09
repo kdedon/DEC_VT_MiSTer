@@ -1,0 +1,27 @@
+# TD/SMP on the VT420 (tb/core +keyfile): "<row> <col> <down ms> <up ms>"
+# Set-Up, Global: comm item S1=Comm1,S2=Comm2 -> S1=Comm2,S2=Comm1 -> S1=Comm1 -> Sessions on Comm1
+5 4 14300 14400
+12 2 15200 15300
+16 3 16200 16300
+15 2 16450 16550
+12 2 16700 16800
+12 2 17200 17300
+12 2 17500 17600
+# leave Set-Up (applies), Set-Up again: Directory, Down x3 to Enable Sessions, Return (PROBE)
+5 4 18200 18300
+5 4 18800 18900
+16 3 19200 19300
+16 3 19450 19550
+16 3 19700 19800
+12 2 20200 20300
+# leave Set-Up: S1 asks "Service Name="; a Return there (at 21.7 or 22.2 s)
+# opens nothing, so both sessions are opened through F4 as in the first run.
+# F4: S2, Return (empty name) opens it; x typed in S2
+5 4 21200 21300
+0 7 22000 22100
+12 2 22600 22700
+4 1 23000 23100
+# F4: back to S1, Return opens it; a typed in S1
+0 7 23500 23600
+12 2 24100 24200
+3 1 24600 24700

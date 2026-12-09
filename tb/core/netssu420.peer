@@ -1,0 +1,4 @@
+# TD/SMP on the VT420: the peer on vt-netd's ptys (tb/common/netd_host.cpp).
+# Each text waits in the peer until its pty exists (S2 opens at 22.6 s, S1 at 24.1 s).
+22000 comm1.s1 text \r\nVT420-one-S1\r\n
+22000 comm1.s2 text \r\nVT420-two-S2\r\n
