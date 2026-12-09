@@ -15,6 +15,17 @@ terminal. It runs the original DEC firmware, which you supply.
 
 A session is one connection to a host, with its own screen and settings.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![VT420 split screen](docs/img/vt420-split.png) | ![VT340 graphics](docs/img/vt340-graphics.png) |
+| VT420: two sessions, split screen | VT340: ReGIS and sixel |
+| ![VT525 colour text](docs/img/vt525-colour.png) | ![VT525 Set-Up](docs/img/vt525-setup.png) |
+| VT525: colour text | VT525: Set-Up |
+| ![Amber CRT](docs/img/crt-amber.jpg) | ![Burn-in](docs/img/crt-burnin.jpg) |
+| [CRT look](docs/crt-guide.md): amber, glow, curvature | Green, glass, burn-in (RTL simulation) |
+
 ## Quick start
 
 You need a MiSTer with an SDRAM board (32 MB or larger), your own dumps of
@@ -53,7 +64,7 @@ for each part or, for a missing part, its part number, size and md5.
 |---|---|
 | VT320 | 23-054E7 |
 | VT330, VT340 | VT340-A cartridge e1-e5 and character ROM E49 23-236E6 |
-| VT420 | 23-068E9-00 V1.3 (preferred), V1.4 23-208E9-00, B1.4 2E-C394A-01 |
+| VT420 | 23-208E9-00 V1.4 (preferred), V1.3 23-068E9-00, B1.4 2E-C394A-01 |
 | VT510 | 23-032ED-00 |
 | VT520 | 23-010ED-00 |
 | VT525 | 23-011ED-00 |
@@ -140,8 +151,6 @@ the PC keyboard as is. Details: [docs/keyboard.md](docs/keyboard.md).
 
 ![PC keyboard to LK201](docs/img/keymap-lk201.png)
 
-![LK201 keys on the PC keyboard](docs/img/keymap-lk201-reverse.png)
-
 **LK401**
 
 ![PC keyboard to LK401](docs/img/keymap-lk401.png)
@@ -167,21 +176,32 @@ on VT330 and VT340).
 |---|---|
 | MiSTer UART | The MiSTer's Linux serial port (`ttyS1`). Comm1's default. One port only; a second port set to it is off |
 | USER port | The pins of the USER connector ([pin map](#user-port-wiring)) |
-| Network (vt-netd) | A modem on your network: `ATDT host:port` dials telnet, `ATDS` TLS, `ATD ssh:user@host` ssh |
+| Network (vt-netd) | A modem on your network: `ATDT host:port` dials Telnet, `ATDS` TLS, `ATD ssh:user@host` SSH |
 | Loopback | The port's output wired to its input, as DEC's loopback plug |
 | Off | Nothing connected. Default for Comm2 and Comm3 |
 
-**Networking.** The terminal dials out; it takes no incoming calls. Two
-ways, steps in [docs/networking.md](docs/networking.md):
+### Networking
 
-- Nothing to install: Comm1 on **MiSTer UART** and MiSTer's UART mode set
-  to **Modem**. One port, telnet only.
-- With the `vt-netd` program installed once on the MiSTer: a modem on
-  every port, telnet, TLS and ssh, several sessions online at once.
+The terminal dials out; it takes no incoming calls. Steps:
+[docs/networking.md](docs/networking.md).
 
-**Speed.** Set it in the terminal's Communications Set-Up, as on the real
-unit: up to 19200 on VT320, VT330 and VT340, 38400 on VT420, 115200 on
-VT510, VT520 and VT525.
+- **Nothing to install:**
+  - Comm1 on **MiSTer UART**, MiSTer's UART mode set to **Modem**.
+  - One port, Telnet only.
+- **vt-netd**, installed once on the MiSTer:
+  - A modem on every port.
+  - Telnet, TLS and SSH.
+  - Several sessions online at once.
+
+### Speed
+
+Set it in the terminal's Communications Set-Up, as on the real unit:
+
+- VT320, VT330, VT340: up to 19200.
+- VT420: up to 38400.
+- VT510, VT520, VT525: up to 115200.
+
+Notes:
 
 - On MiSTer UART, set the same speed in MiSTer's UART settings (it has
   no 76800).
@@ -195,9 +215,12 @@ VT510, VT520 and VT525.
 - On the VT520 and VT525, switching emulation (Terminal type, or `DECTME`
   from the host) takes about 3 s; text sent meanwhile is shown after.
 
-**DUART clock** set to OSC/12 gives the original board's speeds, 2 %
-slow; leave it at 3.6864 MHz for exact ones. Rates and timing:
-[docs/hardware.md](docs/hardware.md).
+### DUART clock
+
+- 3.6864 MHz: exact rates.
+- OSC/12: the original board's rates, 2 % slow.
+
+Rates and timing: [docs/hardware.md](docs/hardware.md).
 
 ## Mouse (VT330, VT340)
 
@@ -215,8 +238,7 @@ the VT420.
 
 The menu page **CRT effects** imitates the tube: phosphor colour,
 persistence, glow, noise, glass, curvature, burn-in and more, all Off by
-default. Guide, also for scanlines from MiSTer's filters:
-[docs/crt-guide.md](docs/crt-guide.md).
+default. Guide: [docs/crt-guide.md](docs/crt-guide.md).
 
 For even letter strokes, add this to `MiSTer.ini` (why, and the
 V-Integer variant, in the guide):
@@ -301,6 +323,14 @@ make regress       # regression suite (docs/regress.md)
 ```
 
 Design notes: [docs/hardware.md](docs/hardware.md).
+
+## Thanks
+
+[Blaze](https://github.com/mmastrac/blaze), Matt Mastracci's VT420
+emulator with early VT520 work, is where this project started. Its notes
+on the VT420 and VT520 hardware and the session protocol guided the first
+design, and the simulation benches use its NVR data as a reference. The
+core contains none of its code.
 
 ## Licence
 
