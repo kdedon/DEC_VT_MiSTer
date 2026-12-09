@@ -1,0 +1,187 @@
+# Regression suite
+
+`scripts/regress.sh` runs the core's test benches in Verilator and compares
+each terminal against a known-good result: recorded checksums, a reference
+model, or a checker script. This page is for anyone changing the RTL: how
+to run the suite, what it needs, and what each chunk checks.
+
+## Running
+
+    scripts/regress.sh [chunk ...]      # all chunks when none is named; -l lists them
+    make regress                        # the same, all chunks
+
+- A **chunk** is one named test. Each prints one PASS/FAIL line, also
+  written to `$W/summary.txt`.
+- The exit status is 1 when any chunk failed.
+- Simulators run one at a time under `nice -n 15`, and wait while
+  MemAvailable is below `MINMEM` GB.
+- No process runs longer than `CAP` seconds. Two chunks raise it: `tb-baud`
+  to 3000, `emu-pack` to twice `CAP`.
+
+## Settings
+
+Environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `W` | `regress-out` | work directory (objects, frames, logs) |
+| `CAP` | 1800 | longest run of one process, seconds |
+| `MINMEM` | 6 | free memory needed before a simulator starts, GB |
+| `BLAZE` | `~/git/vterm/blaze` | VT420/VT5xx ROMs, VT5xx factory NVRs, LK201 and LK401 ROMs |
+| `PORT` | `~/git/vterm/vt520-port` | run520 sources (tools/i51) |
+| `M340` | `~/git/vterm/vt340-model` | VT340 C model |
+| `FW340` | `~/git/vterm/research/vt340-refs/fw` | VT340 chip dumps (`mkbootrom.py --vt340`) |
+| `NVR340` | (none) | 512-byte VT340 NVR (hackerb9's image) |
+| `ROM420` | `$BLAZE/roms/vt420/23-208E9-00.bin` | VT420 firmware (V1.4; `23-068E9-00.bin` runs V1.3) |
+| `ROM320` | `~/git/vterm/research/vt320-refs/23-054e7.e9` | VT320 ROM |
+| `RECORD` | 0 | 1: write `tb/regress/*.md5` from this run |
+| `NETFILE` | (none) | core-net, core-crtload: `+netfile=` (window shared with a running `vt-netd -m <file>`) |
+| `CRTMIN` | 51 | tb-crt: PASS lines expected at least |
+| `DLDMS` | 23000 | vt420-dld run length, ms |
+| `DLD320MS` | 13500 | vt320-dld run length, ms |
+| `FLOODMS` | 18000 | core-netflow run length, ms |
+
+## What you need
+
+The DEC ROMs and the reference models (blaze, vt520-port, vt340-model) are
+not public.
+
+| You have | Chunks that run |
+|---|---|
+| nothing | `lint`, `lint-emu`, `tb-units`, `tb-adder`, `tb-bmem`, `tb-crt`, `tb-arb`, `tb-vhold` |
+| the keyboard ROMs | also `tb-lk201`, `tb-lk401` |
+| the ROMs and the reference models | the model chunks |
+
+The VT340 and VT330 chunks also need `NVR340`.
+
+## Chunks
+
+Terms used below:
+
+- **run520** (also run525, run510): the VT5xx reference model built from
+  `PORT`.
+- **cmpframe 0 px**: the bench's last frame equals the reference frame,
+  pixel for pixel.
+- **windows**: a long run split into several processes (see
+  [Windows](#windows)).
+- Times in the "What" column are machine time. "Wall" is one measured run
+  at machine load 10-25; blank = not measured.
+
+`-l` prints the chunks in the order they run.
+
+### Lint and unit benches
+
+| Chunk | What | Pass | Wall |
+|---|---|---|---|
+| lint, lint-emu | `make lint`, `make lint-emu` | clean | 5 s, 3 s |
+| tb-units | tb/mcs51, sig, geom, duart, vuart, nvr, vsxxx; tb/vt520 `testkbd` | each PASS | 1640 s |
+| tb-lk201 | tb/lk201, `fn` and `common` | PASS | 311 s |
+| tb-lk401 | tb/lk201 `lk401` (power-up, ID, E9/EB codes, LEDs, keyclick, bell, Fn layer) and `cells401` | PASS; 108 keys = the ROM's table | 780 s |
+| tb-adder | tb/vt340_adder `all scroll`: model snippet; scroll regions, erase, down scrolls with PYOF | PASS | 774 s |
+| tb-bmem | tb/vt340_bmem | PASS | 30 s |
+| tb-crt | `make -C tb/crt all`, every simulator capped (`SIM=timeout ...`) | at least `CRTMIN` PASS lines, no FAIL/%Error | 1280 s |
+| tb-arb | `make -C tb/crt arb` | PASS lines, no FAIL | 1 s |
+| tb-vhold | `make -C tb/crt vhold` | at least 7 distinct PASS lines, no FAIL | 643 s |
+| tb-baud | tb/baud: every 2681 rate (both ACR sets where they differ, C/T 38400) and every VT5xx rate. Measures the TxD bit period, a round trip from a host at nominal and +-2.5 %, and the same over vuart | PASS: every offered rate within 0.5 %, all bytes back | 2257 s |
+
+### VT420 and VT320 (tb/core)
+
+All VT420 chunks boot a `mknvr.py --model vt420` image; VT320 chunks use
+`+vt320` and a `mknvr.py --model vt320` image.
+
+| Chunk | What | Pass | Wall |
+|---|---|---|---|
+| vt420 | `+hostloop +key0=3,1,14600,14700`, 16 s in 1.5 s windows, a frame every 60 | frames, VRAM, NVR, regs, trace = `vt420.md5` | 8424 s |
+| vt420-lk401 | `+lk401`; keys from 14.6 s: a, Shift+a, Alt Function, Compose a e (left, right); 17.4 s | `lk401chk.py`: E9 answered BA, ID 02 00, each key's bytes | 9617 s |
+| vt420-kbsw | The vt420-lk401 run booted with the LK201. At 13 s the keyboard is swapped for the LK401 (`+kbsw`; held in reset while its ROM is rewritten) | `lk401chk.py` on the trace after the swap | |
+| vt420-dld | Soft font: `mkdld.py` on Comm1 from 12.5 s at 9600 baud (XON/XOFF), 23 s; `+pcmark` logs the font rebuild | `dldchk.py` reads glyphs 44-51 from the last frame | 11315 s |
+| vt420-dld2 | Soft fonts per session (`S1=Comm1,S2=Comm2`): vt420-dld's font in session 1, F4 at 22.6 s, then `mkdld132.py` (132 columns, Pss 2, the same name) to Comm2 at 23 s; 32.5 s | `dldchk.py`: session 1 glyphs 44-51 before F4; session 2 glyphs 44-46 (6 dots) in the last frame | 19811 s |
+| vt320 | 7.5 s in 1 s windows | "VT320 OK" in VRAM; files = `vt320.md5` | 4073 s |
+| vt320-dld | `mkdld.py ... 0 0 0 2` (12-line glyphs) from 12 s, after the power-up hang-up; 13.5 s | `dldchk.py` (15-dot pitch) | 7235 s |
+| vt320-setup | Keys 80 ms down, 0.46 s apart (the board's on-screen keyboard): F3 at 8.2 s, Up, Right x6, KP Enter, Return; 13.5 s | `setup320chk.py`: one LK201 code per press; Right wraps Tab to On Line, KP Enter makes it Local; Return only shows the Enter hint | 8373 s |
+
+### VT510, VT520, VT525 (tb/vt520)
+
+| Chunk | What | Pass | Wall |
+|---|---|---|---|
+| vt520 | 12 s (5 s windows) vs `make ref REFS=12` | cmpframe 0 px | 1079 s |
+| vt525 | `+vt525` 11.9 s vs `make ref525` | cmpframe 0 px; cmpcolour 0 cells | 1137 s |
+| vt510 | `+vt510`, `mknvr.py --model vt510` image, 13 s vs `make ref510` | cmpframe 0 px | 1169 s |
+| vt510-rstclr | `make -C tb/vt520 testrstclr`: `SDRAM=1`, `+vt510 +rstclr=1000`, 40 ms. The machine is reset in the clock in which rom_sdram starts the 1000th DRAM clear write | the clear runs again and finishes | |
+| vt520-nvr | Erased NVR (`mknvr.py --model vt520`), `nvrall.keys` (Set-Up > Session > Save settings for all), 20 s, `+nvrout` | "Selftest OK" at 12.5 s, no NVR message; saved array = BLAZE VT520 factory image (`nvrchk.py`) | |
+| vt520-dld | `mkdld.py` on Comm1 from 12 s (DECDLD of 8 glyphs, G0, G1, reverse), 14 s vs run520 | `dldchk.py` reads the glyphs; cmpframe 0 px | 1286 s |
+| vt525-dld | the same with `+vt525` vs `make ref525` | as vt520-dld | 1330 s |
+| vt520-ascii | `mkascii.py` (DECTME 5, WYSE cursor address, attributes, ESC R), `ascii.keys` (Set-Up > ASCII emulation), 19.5 s | 16 s and 19.5 s frames = run520 (cmpframe 0 px; dim rows skipped, levels by cmpdim); "ASCII emulation" not dimmed at 17 s; its menu open | 1859 s |
+
+### VT340 and VT330 (tb/vt340)
+
+| Chunk | What | Pass | Wall |
+|---|---|---|---|
+| vt340 | `+instant`, NVR340, 6 s in 2 s windows vs the C model (`HBSEL_MODE=2 BUSLOG`, 7 s) | cmpbus MATCH | 2209 s |
+| vt330 | the same with `+vt330`, model `VT330=1 MONO=1` | cmpbus MATCH | 2055 s |
+| vt340-hsync | without `+instant`, NVR340, 9 s in 3 s windows: CPU B's HSYNC self-test at ~8.6 s | `B HSYNC test: TL0 61 TH0 00` | |
+| vt340-prn | `SYS=1` (vt_machines), NVR340, printer DSR on; `ESC [ i` from the host 200 ms after the printer's first byte (~20.2 s); 22.5 s in 1.5 s windows | Comm3 bytes = XON, `AB`, 24 CR LF | 13238 s |
+
+### Network
+
+"Ring" is the serial-bridge ring ([vt-net-protocol.md](vt-net-protocol.md));
+TD/SMP is DEC's session multiplexing on one line.
+
+| Chunk | What | Pass | Wall |
+|---|---|---|---|
+| core-net | tb/core `+port0=net +netrx=regress +netat=1500`, 2.5 s in 1.25 s windows (vtpeer echo host, ddr3_arb in the path) | NETPEER: header seen, errors 0, host text delivered; files = `core-net.md5` | 1330 s |
+| core-crtload | the same with `+crtload`. Runs core-net first if it is not selected before it, and fails unless core-net passed in the same run | NETPEER as core-net; frames, VRAM, NVR = core-net; client bursts > 0, no read error | 1411 s |
+| core-netflow | tb/core `+port0=net +netraw +netfile`, with a host-built vt-netd on the window. `netflood.py` writes 6000 bytes (smooth scroll, short lines) into its pty from 14.6 s (frame 1019, after the power-up self-test); `FLOODMS` ms | NETPEER errors 0. `netflowchk.py`: terminal XOFF seen, no RX ring bytes between XOFF and XON, DUART RX a gap-free prefix of the flood, no error character on screen | about 3 h |
+| core-netclose | tb/core `NETD=1 +netd`: vt420-dld's stream into comm1's pty at 12.5 s; the writer closes it at 15.5 s, during the terminal's XOFF (font rebuild); F4 at 18.5 s and 20 s; 23 s in 1 s windows | `screen.py`: session 1 shows "G1" and "end". | about 4 h |
+| core-naws | tb/core, VT420 image (`S1=Comm1,S2=Comm2`), Comm1 and Comm2 on the ring; `\e[?3h\e[36*\|` to Comm2 at 12.4 s; 14 s in 1.4 s windows | run reaches 14 s; NETPEER errors 0; port 1 last size 132x36 | 7794 s |
+| vt520-naws | `make -C tb/vt520 testnaws`: S1-S3 on comm1-3; DECCOLM + DECSNLS 36 to Comm2, DECSNLS 48 to Comm3 at 13 s; 14.6 s | port words 80x24 x3 after the self-test, then comm1 80x24, comm2 132x36, comm3 80x48 | |
+| vt520-netref | `make -C tb/vt520 netref`: TD/SMP scenario (`netssu.keys`, `netssu.peer`) on run520 with vt-netd's library on simulated time; 40.5 s | `netssuchk.py`: probe after DSR 87, S1-S4 open, typed keys and text per session, 4 KB burst without overrun, no stray XON (Set-Up visit included), RIS then a new probe | |
+| vt520-netssu | the same on the RTL bench (`NETD=1`, `+ssu` = vt-netd), 40.5 s in 5 s windows | as vt520-netref | 3701 s (about 62 min) |
+| core-netssu | tb/core `NETD=1 +netd +keyfile` (`netssu420.keys`, `.peer`): Set-Up Sessions on Comm1, Enable Sessions, S1 and S2 opened; 25.5 s in 1 s windows | `netssuchk420.py`: terminal PROBE caught, both sessions open, typed keys and text per session | 12298 s (3.4 h) |
+
+### Host line rates
+
+The bench host sends a stream from `mkbaud.py`, follows the rate and
+honours XOFF. Each section of the stream ends in a DA request.
+
+| Chunk | What | Pass | Wall |
+|---|---|---|---|
+| vt520-baud | tb/vt520 `+commflow +commfollow`, from 13 s, 35 s: DECSCS to each rate 300-115200 with text and DA, then 2 `top` redraws, jump and smooth scroll at 115200 | `baudchk.py`: every DA answer intact, no framing error, final page on screen | 5100 s |
+| vt420-baud | tb/core, `mknvr.py --model vt420 --speed 38400`, the same stream from 14.7 s, `+host8n1`; 22.5 s | as vt520-baud (final page from `screen.py`) | 14400 s |
+| vt320-baud | tb/core `+vt320`, `mknvr.py --model vt320 --speed 19200`, from 11.5 s (DTR is down 5.8-11.2 s); 19.5 s | as vt520-baud (`screen320.py`) | 12800 s |
+| vt340-baud | tb/vt340 `+instant`, NVR340 (Comm1 19200): clear, 2 `top` redraws, jump scroll, IL/DL and the final page from the terminal's power-up XON (17.52 s); 46 s in 2 s windows | every DA answer intact | 11907 s |
+
+### Packed ROMs
+
+| Chunk | What | Pass |
+|---|---|---|
+| emu-pack | `tools/mkbootrom.py` builds `boot0.rom` and `boot1.rom` from the local dumps; `make -C tb/emu pack` loads them through DEC_VT.sv with VT520 selected and an erased NVR. OSD Model VT420 at 0.44 s, OSD Reset at 0.46 s, OSD Keyboard LK401 at 0.47 s; 0.49 s | every part in its SDRAM field and the LK201 ROM copied to the keyboard (`pack: ... 0 wrong`); VT520 out of reset; the model switch leaves the VT520 running until the reset, then the VT420 runs (`modelsw:`); the keyboard swap holds only the keyboard, which then runs from the LK401 ROM (`kbsw:`) |
+
+## Windows
+
+A long boot runs as a chain of windows so that no process exceeds `CAP`.
+Used in tb/core, tb/vt520 and tb/vt340 (`+snapevery=<ms> +snapdir=<dir>`,
+`tb/common/snapfork.cpp`).
+
+1. At each window end the simulator forks and the parent exits.
+2. The copy waits for `<dir>/go_<ms>`.
+3. The script resumes it as the next window's process.
+
+- The state stays in memory, one waiting copy at a time, so a chain does
+  not survive a reboot.
+- Windows are sized for about 600-900 s each under load (VT420 ~600 s per
+  machine second, VT320 ~750 s).
+- Split and unsplit runs give byte-identical outputs (VT520 0.9 s in three
+  windows: trace, frame and text equal).
+- With `SNAP_REUSE=1` in the environment a waiting copy stays and starts a
+  fresh run per `go_<ms>` (`run_<ms>_<n>.log`). This tries several host
+  inputs (`+hostfile`, read at `+hostat`) from one boot.
+
+## Baselines
+
+- The VT5xx and VT340 references are built from the sibling repositories
+  on every run (a few seconds).
+- Only checksums of the bench's own outputs are kept (`tb/regress/*.md5`,
+  no ROM data).
+- After an intended change to what a machine shows, re-record with
+  `RECORD=1 scripts/regress.sh <chunk>` and say why in the commit.
