@@ -1,0 +1,11 @@
+[?2004hroot@MiSTer:~# clear; echo "== session 1 (comm1) on the DEC VT2"; uname -a; host name; df -h /media/fat; ls -x /media/fat | head -4
+[?2004l[H[J== session 1 (comm1) on the DEC VT2
+Linux MiSTer 6.18.38-MiSTer #2 SMP Sat Sep 12 20:19:51 CST 2026 armv7l GNU/Linux
+MiSTer
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       477G  470G  7.8G  99% /media/fat
+BIOS                          Cheats                    Filters
+Filters_Audio                 Gamma                     MIDI
+MP3                           MiSTer                    MiSTer.ini
+MiSTer.ini.bak                MiSTer.ini.bak_c900net    MiSTer_Color
+[?2004hroot@MiSTer:~# 

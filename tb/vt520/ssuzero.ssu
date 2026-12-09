@@ -1,0 +1,14 @@
+# ZERO around a host VERIFY; a terminal VERIFY answered VT420 style (make ssuexp)
+13200 cmd !@AB
+13900 set grant 2
+13900 set topup -1000
+# terminal VERIFY: answered by hand (REPORT, ZERO, credits later)
+15310 mute - 1
+15800 cmd =-A@
+15850 cmd 0A
+16300 cmd +A#D
+# host VERIFY with the terminal's ZERO left unanswered
+18000 mute 0 1
+18000 cmd -A
+# second host VERIFY, answered
+30000 cmd -A

@@ -1,0 +1,6 @@
+[?2004hroot@MiSTer:~# clear; echo "== session 2 (comm2)"; uptime; ip -4 -br addr
+[?2004l[H[J== session 2 (comm2)
+ 19:40:01 up 2 days,  3:12,  0 users,  load average: 0.31, 0.22, 0.18
+lo               UNKNOWN        127.0.0.1/8 
+eth0             UP             192.168.1.50/24 
+[?2004hroot@MiSTer:~# 

@@ -1,0 +1,7 @@
+# Ctrl+Caps Lock+keypad 0: two windows (+keys: <ms> <set 2 hex> <1 make | 0 break> [e0])
+12500 14 1
+12550 58 1
+12600 70 1
+12700 70 0
+12750 58 0
+12800 14 0

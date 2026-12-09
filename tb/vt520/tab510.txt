@@ -1,0 +1,5 @@
+BIOS    Cheats  Filters
+MP3     MiSTer  MiSTer.ini
+
+
+root@MiSTer:~#

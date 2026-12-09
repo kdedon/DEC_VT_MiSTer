@@ -1,0 +1,30 @@
+# TD/SMP capture key script (+keys): <ms> <set 2 hex> <1 make | 0 break> [e0]
+# Caps Lock + keypad n selects session n
+14000 58 1
+14300 72 1
+14400 72 0
+14600 58 0
+15000 58 1
+15300 7A 1
+15400 7A 0
+15600 58 0
+18000 58 1
+18300 69 1
+18400 69 0
+18600 58 0
+19000 58 1
+19300 6B 1
+19400 6B 0
+19600 58 0
+# x typed in S4: three keys with two credits (VERIFY)
+20000 22 1
+20100 22 0
+20300 22 1
+20400 22 0
+20600 22 1
+20700 22 0
+# S2 again after the host closed it
+23500 58 1
+23800 72 1
+23900 72 0
+24100 58 0

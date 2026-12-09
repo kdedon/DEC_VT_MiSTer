@@ -1,0 +1,9 @@
+# TD/SMP with vt-netd: the peer on the session ptys (tb/common/netd_host.cpp)
+18000 comm1.s1 text \r\none-to-S1\r\n
+18000 comm1.s2 text \r\ntwo-to-S2\r\n
+18000 comm1.s3 text \r\nthree-to-S3\r\n
+18000 comm1.s4 text \r\nfour-to-S4\r\n
+# 4 KB into S1 (shown from 20.7 s); screen at 25.9 s
+21000 comm1.s1 burst 4096
+# RIS: the terminal restarts with TD/SMP off; vt-netd must probe again
+28000 comm1.s1 text \ec
