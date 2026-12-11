@@ -28,6 +28,7 @@ burn-in; the other effects work on every model.
 | HV breathing | Off, Low, Mid, High | The picture grows slightly with its brightness |
 | Vertical hold | Off, Rare, Occasional, Frequent | Now and then the picture loses sync and rolls up or down until it locks |
 | HDR highlights | Off, HLG | Brightness above white for bold text, glow and fresh phosphor ([HDR](#hdr)) |
+| Flyback whine | Off (default), Low, Medium, High | VT320 only: the tube's 18.9 kHz whine ([Flyback whine](#flyback-whine)) |
 | Burn-in | Off, Low, Mid, High | Strength of the burnt-in image ([Burn-in](#burn-in)) |
 | Mount burn image | `.PGM` or `.BRN` file | Loads the burnt-in image |
 
@@ -131,6 +132,24 @@ HDR highlights need an HDR display.
 Use `hdr=1` (HLG) only, and keep the two in step: HLG on a non-HDR
 display looks dim, and `hdr=1` with the item Off makes white as bright as
 the display can go.
+
+## Flyback whine
+
+A CRT's line output (flyback) transformer sings at the line rate. The
+item adds that tone to the terminal's sound.
+
+- **VT320 only.** Its line rate is 18.9 kHz, just audible. The other
+  models scan at 31-38 kHz, which nobody hears, so the item is hidden
+  for them.
+- The tone follows the VT320's own raster, so its pitch is exact.
+- Its level drifts slightly, and for about two minutes after power-up
+  or reset the tube ticks now and then as it warms.
+- Levels: Low -36, Medium -27, High -18 dBFS.
+- Most adults cannot hear 18.9 kHz; try High first, then turn it down.
+- Some TVs, AV receivers and sound bars filter out tones this high.
+
+The tone was modelled on "CRT TV Whine" by Fission9 (Freesound, CC0); no
+audio from it is included.
 
 ## Shadow mask
 

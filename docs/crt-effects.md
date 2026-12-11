@@ -413,6 +413,7 @@ Page "CRT effects":
 | HDR | 54 |
 | Border | 57:56 |
 | Edge fade | 59:58 |
+| Flyback whine | 62:61 (hidden unless the OSD model is VT320) |
 
 The burn image is on S1. Top page: Aspect 122:121, Scale 124:123.
 
