@@ -24,6 +24,7 @@
 //   +kbsw=<ms>    OSD Keyboard flipped at <ms>: require the terminal left
 //                 running, the keyboard held while its ROM is rewritten with
 //                 the other image, then running again
+//   +audio=<file> AUDIO_L every 1806 clk_sys (48 kHz), 16-bit little-endian
 //   +rstburst=<ms> after then, RESET (Main's reset_req) in the middle of a
 //                 persistence or vertical-hold write burst, held RSTHOLD
 //                 clocks; require the HPS port out of the burst at release
@@ -332,6 +333,14 @@ module tb_emu;
 			if (npc < 1000) $fatal(1, "FAIL: kbsw: keyboard not running");
 		end
 	end
+	integer     afd = 0;
+	string      afile;
+	logic [10:0] adiv = 11'd0;
+	initial if ($value$plusargs("audio=%s", afile)) afd = $fopen(afile, "wb");
+	always @(posedge emu.clk_sys) if (afd != 0) begin
+		adiv <= (adiv == 11'd1805) ? 11'd0 : adiv + 11'd1;
+		if (adiv == 11'd0) $fwrite(afd, "%c%c", emu.AUDIO_L[7:0], emu.AUDIO_L[15:8]);
+	end
 	initial begin
 		void'($value$plusargs("ms=%d", ms));
 		void'($value$plusargs("boot=%d", boot_ms));
@@ -365,6 +374,7 @@ module tb_emu;
 			if (burnt == 0) $fatal(1, "FAIL: no burn levels in the persistence store (%0d writes)", n_pers_w);
 			$display("burn: %0d store bytes with burn set", burnt);
 		end
+		if (afd != 0) $fclose(afd);
 		$display("PASS");
 		$finish;
 	end
