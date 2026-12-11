@@ -68,6 +68,7 @@ assign BUTTONS = 0;
 //  57:56  border: CRT (default), off (text only), full
 //  59:58  edge fade, round corners: off, low, mid, high
 //  60     keyboard (LK201 family): LK201, LK401 (hidden for VT5xx)
+//  62:61  VT320 flyback whine: off, low, mid, high (shown for the VT320 only)
 //  122:121 aspect ratio
 //  124:123 scale: 0 is SCALE_DFLT, 1 the other of Normal / V-Integer
 `include "build_id.v"
@@ -113,6 +114,7 @@ localparam CONF_STR = {
 	"P1O[48:47],HV breathing,Off,Low,Mid,High;",
 	"P1O[53:52],Vertical hold,Off,Rare,Occasional,Frequent;",
 	"P1O[54],HDR highlights,Off,HLG;",
+	"H4P1O[62:61],Flyback whine,Off,Low,Medium,High;",
 	"P1-;",
 	"P1O[50:49],Burn-in,Off,Low,Mid,High;",
 	"P1S1,PGMBRN,Mount burn image;",
@@ -173,7 +175,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .F12KEYMOD(1)) hps_io
 	.forced_scandoubler(forced_scandoubler),
 	.buttons(buttons),
 	.status(status),
-	.status_menumask({12'd0, sel_5xx, sel != M_VT340 && sel != M_VT330, ~net_link, sel != M_VT340}),
+	.status_menumask({11'd0, sel != M_VT320, sel_5xx, sel != M_VT340 && sel != M_VT330, ~net_link, sel != M_VT340}),
 	.info_req(chk_info_req),
 	.info(chk_info),
 	.ps2_key(ps2_key),
@@ -848,7 +850,20 @@ end
 wire [3:0] vol = 4'hF - kbd_beep;
 reg [15:0] snd;
 // VT510/VT520/VT525: the gate array's tone generator (the LK201 is idle)
-always @(posedge clk_sys) snd <= m520 ? snd5xx : kbd_beep[3] ? 16'd0 : (tone ? {1'b0, vol, 11'd0} : -{1'b0, vol, 11'd0});
+wire [15:0] snd_t = m520 ? snd5xx : kbd_beep[3] ? 16'd0 : (tone ? {1'b0, vol, 11'd0} : -{1'b0, vol, 11'd0});
+// VT320 flyback whine, added with saturation
+wire signed [15:0] whine;
+crt_whine crt_whine (
+	.clk(clk_sys),
+	.rst_n(vt_rst_n),
+	.en(m320),
+	.level(status[62:61]),
+	.ce(ce_pix),
+	.hs(hs),
+	.snd(whine)
+);
+wire [16:0] snd_sum = {snd_t[15], snd_t} + {whine[15], whine};
+always @(posedge clk_sys) snd <= (snd_sum[16] != snd_sum[15]) ? {snd_sum[16], {15{~snd_sum[16]}}} : snd_sum[15:0];
 assign AUDIO_S = 1;
 assign AUDIO_L = snd;
 assign AUDIO_R = snd;
