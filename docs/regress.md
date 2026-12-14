@@ -108,6 +108,7 @@ All VT420 chunks boot a `mknvr.py --model vt420` image; VT320 chunks use
 | vt525 | `+vt525` 11.9 s vs `make ref525` | cmpframe 0 px; cmpcolour 0 cells | 1137 s |
 | vt510 | `+vt510`, `mknvr.py --model vt510` image, 13 s vs `make ref510` | cmpframe 0 px | 1169 s |
 | vt510-rstclr | `make -C tb/vt520 testrstclr`: `SDRAM=1`, `+vt510 +rstclr=1000`, 40 ms. The machine is reset in the clock in which rom_sdram starts the 1000th DRAM clear write | the clear runs again and finishes | |
+| vt520-kbdbat | `enterup.keys` (Enter released 50 ms after reset, as after the OSD's Reset item), 1 s, `+iwatch=58` | keyboard detect ran; 58h bit 7 (Keyboard Error - 8) never set | 138 s |
 | vt520-nvr | Erased NVR (`mknvr.py --model vt520`), `nvrall.keys` (Set-Up > Session > Save settings for all), 20 s, `+nvrout` | "Selftest OK" at 12.5 s, no NVR message; saved array = BLAZE VT520 factory image (`nvrchk.py`) | |
 | vt520-dld | `mkdld.py` on Comm1 from 12 s (DECDLD of 8 glyphs, G0, G1, reverse), 14 s vs run520 | `dldchk.py` reads the glyphs; cmpframe 0 px | 1286 s |
 | vt525-dld | the same with `+vt525` vs `make ref525` | as vt520-dld | 1330 s |

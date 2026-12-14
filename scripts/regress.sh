@@ -26,7 +26,7 @@ NICE="nice -n 15"
 mkdir -p "$W"
 
 CHUNKS="lint lint-emu tb-units tb-lk201 tb-lk401 tb-adder tb-bmem tb-crt tb-arb tb-vhold
-vt420 vt420-lk401 vt420-kbsw vt420-dld vt420-dld2 vt320 vt320-dld vt320-setup vt520 vt525 vt510 vt510-rstclr vt520-nvr vt520-dld vt525-dld vt520-ascii vt340 vt330 vt340-hsync vt340-prn core-net core-crtload core-netflow core-netclose
+vt420 vt420-lk401 vt420-kbsw vt420-dld vt420-dld2 vt320 vt320-dld vt320-setup vt520 vt525 vt510 vt510-rstclr vt520-kbdbat vt520-nvr vt520-dld vt525-dld vt520-ascii vt340 vt330 vt340-hsync vt340-prn core-net core-crtload core-netflow core-netclose
 core-naws vt520-naws vt520-netref vt520-netssu core-netssu emu-pack tb-baud vt520-baud vt420-baud vt320-baud vt340-baud"
 
 log() { echo "$(date +%T) $*"; }
@@ -543,6 +543,20 @@ c_vt340-baud() {
 c_vt510-rstclr() {
 	run "$W/vt510-rstclr.log" make -C "$ROOT/tb/vt520" testrstclr TRC="$W/vt510-rstclr" BLAZE="$BLAZE" || return 1
 	grep "clear done" "$W/vt510-rstclr/run.log"
+}
+
+# Enter released 50 ms after reset (the OSD's Reset item): the key falls in
+# the keyboard's BAT, so the keyboard detect passes (58h bit 7 = error 8)
+c_vt520-kbdbat() {
+	local d=$W/vt520-kbdbat
+	mkdir -p "$d" "$W/o520" && rm -f "$W/o520/rom.hex" "$W/o520/nvr.hex"
+	run "$d.build.log" make -C "$ROOT/tb/vt520" BLAZE="$BLAZE" OBJ="$W/o520" \
+	  "$W/o520/Vtb_vt520" "$W/o520/rom.hex" "$W/o520/nvr.hex" || { echo build failed; return 1; }
+	run "$d/run.log" "$W/o520/Vtb_vt520" +verilator+rand+reset+0 +rom="$W/o520/rom.hex" \
+	  +nvr="$W/o520/nvr.hex" +ms=1000 +iwatch=58 +keys="$ROOT/tb/vt520/enterup.keys" || { echo run failed; return 1; }
+	# from the detect on (the RAM test writes AA before it)
+	awk '/IRAM 58 .* pc 7:2748/ { k = 1 } k && /IRAM 58 <= [89a-f]/ { print; e = 1 }
+	  END { if (!k) print "no keyboard detect"; else if (!e) print "keyboard detect passed"; exit !k || e }' "$d/run.log"
 }
 
 # Erased NVR (VT520): "Selftest OK", then Set-Up > Session > Save settings

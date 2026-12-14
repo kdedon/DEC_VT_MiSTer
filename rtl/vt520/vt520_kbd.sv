@@ -14,12 +14,16 @@
 // power-up BAT wait counts the edges by polling CLK).  int_req = byte
 // ready or frame.
 //
+// BAT: after power-up and after FF the keyboard ignores keys for BAT_CLKS,
+// then queues AA.
+//
 // Keys: key_stb with a scan set 3 code and make (break = F0 prefix).
 `default_nettype none
 
 module vt520_kbd #(
 	parameter int HALF_CLKS = 2600,    // 30 us at 86.67 MHz
-	parameter int TX_CLKS   = 86667    // 1 ms
+	parameter int TX_CLKS   = 86667,   // 1 ms
+	parameter int BAT_CLKS  = 43333333 // 500 ms
 ) (
 	input  logic       clk,
 	input  logic       rst_n,
@@ -45,12 +49,16 @@ module vt520_kbd #(
 	logic [$clog2(TX_CLKS)-1:0]   tcnt;
 	logic       tx_busy;
 	logic [7:0] tx_byte;
+	logic       bat;
+	logic [$clog2(BAT_CLKS)-1:0] bcnt;
+	wire        bat_end = bat && bcnt == BAT_CLKS[$bits(bcnt)-1:0] - 1'b1;
 
 	// bytes queued this clock: a command's answer (up to three), then a key (up to two)
 	logic [7:0] pb [5];
 	logic [2:0] pn;
 	logic       q_clr;
 	wire        tx_end = tx_busy && tcnt == TX_CLKS[$bits(tcnt)-1:0] - 1'b1;
+	wire        bat_go = tx_end && pend == 8'h00 && tx_byte == 8'hFF;
 	always_comb begin
 		for (int i = 0; i < 5; i++) pb[i] = 8'h00;
 		pn = 3'd0;
@@ -60,7 +68,7 @@ module vt520_kbd #(
 			if (pend != 8'h00) begin
 				if (pend == 8'hF0 && tx_byte == 8'h00) begin pb[1] = scanset; pn = 3'd2; end
 			end else case (tx_byte)
-				8'hFF: begin q_clr = 1'b1; pb[1] = 8'hAA; pn = 3'd2; end
+				8'hFF: q_clr = 1'b1;
 				8'hFE: pb[0] = last;
 				8'hEE: pb[0] = 8'hEE;
 				8'hF2: begin pb[1] = 8'hAB; pb[2] = 8'h83; pn = 3'd3; end
@@ -68,7 +76,9 @@ module vt520_kbd #(
 				default: pb[0] = 8'hFE;
 			endcase
 		end
-		if (key_stb) begin
+		if (bat_end && !bat_go) begin
+			pb[pn] = 8'hAA; pn = pn + 3'd1;
+		end else if (key_stb && !bat && !bat_go) begin
 			if (key_make) begin
 				pb[pn] = key_code; pn = pn + 3'd1;
 			end else begin
@@ -86,10 +96,9 @@ module vt520_kbd #(
 
 	always_ff @(posedge clk) begin
 		if (!rst_n) begin
-			qh <= 4'd1; qt <= 4'd0; rx <= 8'h00; last <= 8'h00; line <= 8'h00; pend <= 8'h00;
+			qh <= 4'd0; qt <= 4'd0; bat <= 1'b1; bcnt <= '0; rx <= 8'h00; last <= 8'h00; line <= 8'h00; pend <= 8'h00;
 			scanset <= 8'd2; rx_rdy <= 1'b0; frame_f <= 1'b0; got <= 1'b0; half <= 5'd0;
 			hcnt <= '0; tcnt <= '0; tx_busy <= 1'b0; tx_byte <= 8'h00; leds <= 3'd0;
-			q[0] <= 8'hAA;                 // BAT passed, sent at power-up
 		end else begin
 			if (frame) frame_f <= 1'b1;
 
@@ -113,6 +122,10 @@ module vt520_kbd #(
 			for (int i = 0; i < 5; i++)
 				if (3'(i) < pn) q[q_base + 4'(i)] <= pb[i];
 			qh <= q_base + {1'b0, pn};
+
+			if (bat_go) begin bat <= 1'b1; bcnt <= '0; end
+			else if (bat_end) bat <= 1'b0;
+			else if (bat) bcnt <= bcnt + 1'b1;
 
 			if (tx_end) begin
 				tx_busy <= 1'b0;
