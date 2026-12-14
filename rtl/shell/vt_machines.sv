@@ -98,6 +98,7 @@ module vt_machines #(
 	input  logic [24:0] ps2_mouse,      // hps_io, VT340 locator
 	input  logic        mouse_en,       // VT340: VSXXX mouse plugged in
 	output logic [3:0]  kbd_leds,
+	output logic [2:0]  pc_leds,        // VT520 keyboard: Caps, Num, Scroll
 	output logic [3:0]  kbd_beep,
 	output logic [15:0] snd5xx,         // VT5xx tone generator, signed
 
@@ -238,7 +239,7 @@ module vt_machines #(
 		.com_txd(e_txd), .com_rxd({c3_rxd, aux_rxd, host_rxd}), .com_rts_n(e_rts), .com_dtr_n(e_dtr),
 		.com_cts_n({1'b0, 1'b0, host_cts_n}), .com_dsr_n({c3_dsr_n, aux_dsr_n, host_dsr_n}),
 		.com_dcd_n({1'b0, 1'b0, host_cd_n}), .com_ri_n(3'b111), .com_fmt(e_fmt),
-		.key_stb(k3_stb), .key_code(k3_code), .key_make(k3_make), .kbd_leds(),
+		.key_stb(k3_stb), .key_code(k3_code), .key_make(k3_make), .kbd_leds({pc_leds[0], pc_leds[1], pc_leds[2]}),
 		.pool_a(e_pa), .pool_we(e_we), .pool_d(e_pd), .pool_b(e_pb), .pool_qb(pool_qb),
 		.ce_pix(e_cepix), .pix(e_pix), .rgb(e_rgb), .hs(e_hs), .vs(e_vs), .hblank(e_hb), .vblank(e_vb), .tall(e_tall), .geom(e_geom), .noscr(e_noscr), .sgeom(e_sgeom),
 		.snd(snd5xx),

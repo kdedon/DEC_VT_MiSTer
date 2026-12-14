@@ -166,6 +166,8 @@ endfunction
 wire [2:0] sel = osd_model(status[21:19]);
 wire       sel_5xx = sel == M_VT510 || sel == M_VT520 || sel == M_VT525;
 
+wire [2:0] usb_leds;
+
 hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .F12KEYMOD(1)) hps_io
 (
 	.clk_sys(clk_sys),
@@ -180,6 +182,8 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .F12KEYMOD(1)) hps_io
 	.info(chk_info),
 	.ps2_key(ps2_key),
 	.ps2_mouse(ps2_mouse),
+	.ps2_kbd_led_use(3'b111),
+	.ps2_kbd_led_status(usb_leds),
 	.ioctl_download(ioctl_download),
 	.ioctl_index(ioctl_index),
 	.ioctl_wr(ioctl_wr),
@@ -411,6 +415,7 @@ wire  [1:0] pix;
 wire [23:0] m_rgb;
 wire [143:0] kbd_matrix;
 wire  [3:0] kbd_leds, kbd_beep;
+wire  [2:0] pc_leds;
 wire [15:0] snd5xx;
 wire [10:0] nvr_addr;
 wire  [2:0] nvr_lba;
@@ -501,6 +506,7 @@ vt_machines vt
 	.ps2_mouse(ps2_mouse),
 	.mouse_en(status[25]),
 	.kbd_leds(kbd_leds),
+	.pc_leds(pc_leds),
 	.kbd_beep(kbd_beep),
 	.snd5xx(snd5xx),
 	.nvr_addr(nvr_addr),
@@ -869,6 +875,8 @@ assign AUDIO_L = snd;
 assign AUDIO_R = snd;
 assign AUDIO_MIX = 0;
 
-assign LED_USER = kbd_leds[3];   // Hold Screen
+assign LED_USER = 0;
+// USB keyboard {Scroll, Num, Caps}: LK Hold Screen, Compose, Lock
+assign usb_leds = m520 ? pc_leds : {kbd_leds[3], kbd_leds[1], kbd_leds[2]};
 
 endmodule

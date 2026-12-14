@@ -37,6 +37,8 @@ module hps_io #(parameter CONF_STR = "", parameter int VDNUM = 1, parameter int 
 	input  wire  [15:0] status_menumask,
 	input  wire         info_req,
 	input  wire  [7:0]  info,
+	input  wire  [2:0]  ps2_kbd_led_status,
+	input  wire  [2:0]  ps2_kbd_led_use,
 	output logic [10:0] ps2_key,
 	output logic [24:0] ps2_mouse,
 	output logic        ioctl_download,
