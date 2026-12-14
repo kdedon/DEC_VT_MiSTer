@@ -64,5 +64,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/shell/crt/crt_vhold.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/shell/crt/crt_window.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/shell/crt/crt_aspect.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/shell/crt/crt_whine.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/lk201/lk_led_ovl.sv
 set_global_assignment -name SDC_FILE DEC_VT.sdc
 set_global_assignment -name SYSTEMVERILOG_FILE DEC_VT.sv

@@ -1,7 +1,7 @@
 # DEC_VT: lint and benches.
 #   make lint       Verilator -Wall over the core and each block
 #   make lint-emu   DEC_VT.sv with the core, the framework parts it uses and a PLL shell
-#   make tb         CPU differential bench, 7FF6 signature, screen size, DUART, vuart, serial bridge, NVR S-slot, VSXXX mouse, LK201, PS/2 Fn layer, CRT stage, flyback whine
+#   make tb         CPU differential bench, 7FF6 signature, screen size, DUART, vuart, serial bridge, NVR S-slot, VSXXX mouse, LK201, PS/2 Fn layer, CRT stage, flyback whine, keyboard light overlay
 #   make tb-core    whole machine from reset (minutes; needs the ROMs)
 #   make tb-emu     DEC_VT.sv as built: DDR3 ring header and refresh, burn image on S1, boot (minutes; needs the ROMs)
 #   make build      full Quartus compile (scripts/build.sh)
@@ -35,6 +35,7 @@ lint: $(SDRAM_SIM)
 	$(VERILATOR) --lint-only -Wall --top-module crt_window rtl/shell/crt/crt_window.sv
 	$(VERILATOR) --lint-only -Wall --top-module crt_aspect rtl/shell/crt/crt_aspect.sv
 	$(VERILATOR) --lint-only -Wall --top-module crt_whine rtl/shell/crt/crt_whine.sv
+	$(VERILATOR) --lint-only -Wall --top-module lk_led_ovl rtl/lk201/lk_led_ovl.sv
 	$(VERILATOR) --lint-only -Wall --top-module ps2_lk201 -Irtl/vt420 rtl/vt420/ps2_lk201.sv
 	@echo "lint: clean"
 
@@ -62,6 +63,7 @@ tb:
 	$(MAKE) -C tb/vt340_bmem
 	$(MAKE) -C tb/crt
 	$(MAKE) -C tb/whine
+	$(MAKE) -C tb/ledovl
 
 tb-core:
 	$(MAKE) -C tb/core

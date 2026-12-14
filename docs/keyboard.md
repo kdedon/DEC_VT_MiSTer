@@ -20,6 +20,8 @@ VT420 and Switch Session on the VT330 and VT340.
 
 The PC keyboard's lights show the LK's: Caps Lock is Lock, Num Lock is
 Compose, Scroll Lock is Hold Screen. Wait has no light.
+The menu item **Keyboard LEDs** shows all four lights, Wait included, in
+the bottom-right corner of the picture (VT320 to VT420).
 
 ### Options
 
@@ -75,4 +77,5 @@ The keyboard starts in **PC Style**, the factory default:
   screen. In PC Style, F4 and Ctrl+F4 go to the host. See
   [sessions.md](sessions.md).
 - Pause alone sends F15.
-- The keyboard lights are the terminal's own.
+- The keyboard lights are the terminal's own. **Keyboard LEDs** shows them
+  (Num, Caps, Scroll) in the bottom-right corner of the picture.

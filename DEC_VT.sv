@@ -69,6 +69,7 @@ assign BUTTONS = 0;
 //  59:58  edge fade, round corners: off, low, mid, high
 //  60     keyboard (LK201 family): LK201, LK401 (hidden for VT5xx)
 //  62:61  VT320 flyback whine: off, low, mid, high (shown for the VT320 only)
+//  63     keyboard lights on screen: off, on
 //  122:121 aspect ratio
 //  124:123 scale: 0 is SCALE_DFLT, 1 the other of Normal / V-Integer
 `include "build_id.v"
@@ -86,6 +87,7 @@ localparam CONF_STR = {
 	"H2O[25],Mouse,Off,PS/2 mouse;",
 	"O[5],Variant,Worldwide,North American;",
 	"H3O[60],Keyboard,LK201,LK401;",
+	"O[63],Keyboard LEDs,Off,On;",
 	"O[6],Esc key,F11,Ctrl-3;",
 	"O[8:7],Fn key (F13-F20),Right Ctrl,Right Win,Off;",
 	"O[15:13],Comm1 (host),MiSTer UART,USER port,Network (vt-netd),Loopback,Off;",
@@ -805,13 +807,33 @@ crt_fx crt_fx (
 	.de_o(de_q)
 );
 
+// Keyboard lights over the picture: LK, or PC for the VT5xx
+wire hb_o, vs_o;
+lk_led_ovl lk_led_ovl (
+	.clk(clk_sys),
+	.ce_pix(ce_pix),
+	.en(status[63]),
+	.pc(m520),
+	.leds(m520 ? {1'b0, pc_leds} : kbd_leds),
+	.r(rgb[23:16]),
+	.g(rgb[15:8]),
+	.b(rgb[7:0]),
+	.hs(hs_q),
+	.vs(vs_q),
+	.hblank(~de_q),
+	.vblank(1'b0),
+	.r_o(VGA_R),
+	.g_o(VGA_G),
+	.b_o(VGA_B),
+	.hs_o(VGA_HS),
+	.vs_o(vs_o),
+	.hblank_o(hb_o),
+	.vblank_o()
+);
+assign VGA_VS = vs_o;
+
 assign CLK_VIDEO = clk_sys;
 assign CE_PIXEL  = ce_pix;
-assign VGA_R  = rgb[23:16];
-assign VGA_G  = rgb[15:8];
-assign VGA_B  = rgb[7:0];
-assign VGA_HS = hs_q;
-assign VGA_VS = vs_q;
 
 // Aspect: the physical shape of the active picture (text area or window);
 // Full Screen, [ARC1], [ARC2] and the integer scales as on other cores
@@ -830,13 +852,13 @@ wire [1:0] ar = status[122:121];
 video_freak video_freak (
 	.CLK_VIDEO(clk_sys),
 	.CE_PIXEL(ce_pix),
-	.VGA_VS(vs_q),
+	.VGA_VS(vs_o),
 	.HDMI_WIDTH(HDMI_WIDTH),
 	.HDMI_HEIGHT(HDMI_HEIGHT),
 	.VGA_DE(VGA_DE),
 	.VIDEO_ARX(VIDEO_ARX),
 	.VIDEO_ARY(VIDEO_ARY),
-	.VGA_DE_IN(de_q),
+	.VGA_DE_IN(~hb_o),
 	.ARX((ar == 2'd0) ? arx : {10'd0, ar - 2'd1}),
 	.ARY((ar == 2'd0) ? ary : 12'd0),
 	.CROP_SIZE(12'd0),

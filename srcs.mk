@@ -13,4 +13,4 @@ SDRAM_SIM := obj_dir/sdram/sdram.sv
 SDRAM_SRCS := rtl/shell/sdram_bm.sv rtl/shell/cdc_bit_sync.sv rtl/shell/vt_sdram.sv rtl/shell/sdram_check.sv rtl/shell/rom_sdram.sv
 PORT_SRCS := rtl/shell/port_router.sv rtl/shell/vuart.sv rtl/shell/serial/mstr_serial_ring.sv rtl/shell/vt_ports.sv
 CRT_SRCS := rtl/shell/crt/crt_lum.sv rtl/shell/crt/crt_persist.sv rtl/shell/crt/crt_glow.sv rtl/shell/crt/crt_tint.sv rtl/shell/crt/crt_noise.sv rtl/shell/crt/crt_glass.sv rtl/shell/crt/crt_lines.sv rtl/shell/crt/crt_rcp.sv rtl/shell/crt/crt_wram.sv rtl/shell/crt/crt_warp.sv rtl/shell/crt/crt_mask.sv rtl/shell/crt/crt_dither.sv rtl/shell/crt/crt_burnld.sv rtl/shell/crt/crt_fx.sv
-SHELL_SRCS := $(CRT_SRCS) rtl/shell/crt/crt_vhold.sv rtl/shell/crt/crt_window.sv rtl/shell/crt/crt_aspect.sv rtl/shell/crt/crt_whine.sv rtl/shell/ddr3_arb.sv $(PORT_SRCS) rtl/vt420/nvr_sd.sv rtl/vt420/ps2_lk201.sv $(SDRAM_SRCS)
+SHELL_SRCS := $(CRT_SRCS) rtl/shell/crt/crt_vhold.sv rtl/shell/crt/crt_window.sv rtl/shell/crt/crt_aspect.sv rtl/shell/crt/crt_whine.sv rtl/lk201/lk_led_ovl.sv rtl/shell/ddr3_arb.sv $(PORT_SRCS) rtl/vt420/nvr_sd.sv rtl/vt420/ps2_lk201.sv $(SDRAM_SRCS)
