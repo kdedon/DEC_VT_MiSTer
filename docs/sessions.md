@@ -4,8 +4,8 @@ A session is one connection to a host, with its own screen, cursor and
 settings. VT330, VT340 and VT420 run two, VT520 and VT525 four.
 
 Before you start, give every port a session will use a working route in
-the core's menu (**Comm1**, **Comm2**, **Comm3**), for example
-**Network (vt-netd)**. See [networking.md](networking.md).
+the core's menu page **Comm setup** (**Comm1**, **Comm2**, **Comm3**), for
+example **Network**. See [networking.md](networking.md).
 
 Keys are PC keys: F3 is Set-Up (the terminal's settings screen), F4 the
 session key.

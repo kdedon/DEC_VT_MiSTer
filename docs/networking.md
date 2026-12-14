@@ -19,7 +19,8 @@ There are two ways to get a modem:
 
 ## Nothing to install: MiSTer's own modem
 
-1. Core menu: **Comm1 (host)** = **MiSTer UART** (the default).
+1. Core menu, page **Comm setup**: **Comm1 (host)** = **UART**
+   (the default).
 2. Open the menu with **Win+F12** and press **Right** for the **System**
    page. Pick **UART mode**.
 3. On the **UART Mode** page set **Connection: Modem** (**Link** becomes
@@ -64,9 +65,9 @@ menu stops and starts it. `sh install.sh remove` uninstalls.
 
 ### Dial
 
-1. Core menu: set the port (**Comm1 (host)**, **Comm2 (printer)** or
-   **Comm3**) to **Network (vt-netd)**.
-2. Leave **Network lines** on **Dial-out (Hayes)**. The item is greyed
+1. Core menu, page **Comm setup**: set the port (**Comm1 (host)**,
+   **Comm2 (printer)** or **Comm3**) to **Network**.
+2. Leave **Net lines** on **Dial-out**. The item is greyed
    while vt-netd is not running.
 3. On the terminal, type a command:
 
@@ -125,7 +126,7 @@ it changes. A Raw line gets the size on its device (`stty size`).
 
 ## A login on the terminal: Raw lines
 
-With **Network lines** on **Raw (pty)**, each network port is a serial
+With **Net lines** on **Raw**, each network port is a serial
 device on the MiSTer's Linux instead of a modem:
 `/run/mister-serial/comm1`, `comm2`, `comm3`. Run anything on it that
 expects a serial line, for example a login:
@@ -156,8 +157,8 @@ A VT420 or VT520/VT525 can run all its sessions over one line (DEC calls
 this TD/SMP). vt-netd plays the host on a Raw line and gives each session
 its own device.
 
-1. Core menu: **Comm1 (host)** = **Network (vt-netd)**, **Network
-   lines** = **Raw (pty)**.
+1. Core menu, page **Comm setup**: **Comm1 (host)** = **Network**,
+   **Net lines** = **Raw**.
 2. Terminal Set-Up ([sessions.md](sessions.md)):
    - VT520, VT525: Communication > Port select, two or more sessions on
      comm1; save.

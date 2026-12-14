@@ -168,15 +168,15 @@ screen. Set-up steps: [docs/sessions.md](docs/sessions.md).
 
 ## Serial ports and networking
 
-Each port has a menu item that says where it goes: **Comm1 (host)**,
-**Comm2 (printer)** and **Comm3** (third port on VT520 and VT525, printer
-on VT330 and VT340).
+Each port has an item on the menu page **Comm setup** that says where it
+goes: **Comm1 (host)**, **Comm2 (printer)** and **Comm3** (third port on
+VT520 and VT525, printer on VT330 and VT340).
 
 | Setting | Where the port goes |
 |---|---|
-| MiSTer UART | The MiSTer's Linux serial port (`ttyS1`). Comm1's default. One port only; a second port set to it is off |
+| UART | The MiSTer's Linux serial port (`ttyS1`). Comm1's default. One port only; a second port set to it is off |
 | USER port | The pins of the USER connector ([pin map](#user-port-wiring)) |
-| Network (vt-netd) | A modem on your network: `ATDT host:port` dials Telnet, `ATDS` TLS, `ATD ssh:user@host` SSH |
+| Network | A modem on your network: `ATDT host:port` dials Telnet, `ATDS` TLS, `ATD ssh:user@host` SSH |
 | Loopback | The port's output wired to its input, as DEC's loopback plug |
 | Off | Nothing connected. Default for Comm2 and Comm3 |
 
@@ -186,7 +186,7 @@ The terminal dials out; it takes no incoming calls. Steps:
 [docs/networking.md](docs/networking.md).
 
 - **Nothing to install:**
-  - Comm1 on **MiSTer UART**, MiSTer's UART mode set to **Modem**.
+  - Comm1 on **UART**, MiSTer's UART mode set to **Modem**.
   - One port, Telnet only.
 - **vt-netd**, installed once on the MiSTer:
   - A modem on every port.
@@ -203,7 +203,7 @@ Set it in the terminal's Communications Set-Up, as on the real unit:
 
 Notes:
 
-- On MiSTer UART, set the same speed in MiSTer's UART settings (it has
+- On UART, set the same speed in MiSTer's UART settings (it has
   no 76800).
 - Above 9600, turn on XON/XOFF flow control in Set-Up and on the host:
   the terminal draws slower than the line. A full screen redraw takes
@@ -216,6 +216,8 @@ Notes:
   from the host) takes about 3 s; text sent meanwhile is shown after.
 
 ### DUART clock
+
+On the menu page **Comm setup**:
 
 - 3.6864 MHz: exact rates.
 - OSC/12: the original board's rates, 2 % slow.
@@ -310,8 +312,9 @@ an MMJ (DEC-423) jack for Comm2: T3OUT to MMJ pin 2 (TXD+), MMJ pin 5
 
 ## Troubleshooting
 
-**SDRAM check on UART** (default Off). After each firmware load the core
-checks its copy in SDRAM and shows the result in the menu. On, it also
+**SDRAM check on UART** (menu page **Comm setup**, default Off). After
+each firmware load the core checks its copy in SDRAM and shows the result
+in the menu. On, it also
 sends a line such as `SDRAM5 ok` out of the MiSTer UART at 9600 baud.
 
 ## Building
