@@ -162,7 +162,7 @@ module vt_machines #(
 	wire  rstkb_n = rst_n && !kbd_hold && kbd_lk401 == kb401_q;
 	logic k_rxd, kbd_txd;
 	lk201 u_kbd (
-		.clk, .rst_n(rstkb_n), .osc_ce(kb_sum[24]), .lk401(kb401_q), .rom_we(krom_we), .rom_addr(krom_addr), .rom_data(krom_data),
+		.clk, .ce(1'b1), .rst_n(rstkb_n), .osc_ce(kb_sum[24]), .lk401(kb401_q), .rom_we(krom_we), .rom_addr(krom_addr), .rom_data(krom_data),
 		.matrix(kbd_matrix), .rxd(k_rxd), .txd(kbd_txd), .leds(kbd_leds), .beep(kbd_beep)
 	);
 

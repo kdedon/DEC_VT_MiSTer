@@ -38,7 +38,7 @@ module tb_mcs51;
 	end
 
 	mcs51 #(.IRAM_AW(IRAM_AW), .HAS_T2(HAS_T2)) u_cpu (
-		.clk, .rst_n, .osc_ce,
+		.clk, .ce(1'b1), .rst_n, .osc_ce,
 		.code_addr, .code_req, .code_ack, .code_data,
 		.xaddr, .xdout, .xwr, .xrd, .xack, .xdin,
 		.p0_i(8'hFF), .p1_i(8'hFF), .p2_i(8'hFF), .p3_i,

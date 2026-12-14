@@ -120,7 +120,7 @@ module vt320_core (
 	logic [7:0]  p1_i, p3_i;
 
 	mcs51 #(.IRAM_AW(7), .HAS_T2(1'b0)) u_cpu (
-		.clk, .rst_n, .osc_ce(ce_cpu),
+		.clk, .ce(1'b1), .rst_n, .osc_ce(ce_cpu),
 		.code_addr, .code_req, .code_ack, .code_data,
 		.xaddr, .xdout, .xwr, .xrd, .xack, .xdin,
 		.p0_i(8'hFF), .p1_i, .p2_i(8'hFF), .p3_i,

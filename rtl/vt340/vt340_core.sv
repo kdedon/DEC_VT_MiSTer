@@ -188,7 +188,7 @@ module vt340_core #(
 	assign a_p3_i = {2'b11, link, hbsel_n, ac_int_n, du_intr_n, 1'b1, kbd_rxd};
 
 	mcs51 #(.IRAM_AW(7), .HAS_T2(1'b0), .XCH_PORT_LATCH(1'b1), .NMOS_PCON(1'b1)) u_a (
-		.clk, .rst_n, .osc_ce(a_osc),
+		.clk, .ce(1'b1), .rst_n, .osc_ce(a_osc),
 		.code_addr(a_pc), .code_req(ca_req), .code_ack(ca_ack), .code_data(ca_data),
 		.xaddr(a_xaddr), .xdout(a_xdout), .xwr(a_xwr), .xrd(a_xrd), .xack(a_xack), .xdin(a_xdin),
 		.p0_i(8'hFF), .p1_i({vt330, 4'b1111, prt_dsr_n, 2'b11}), .p2_i(8'hFF), .p3_i(a_p3_i),
@@ -204,7 +204,7 @@ module vt340_core #(
 	assign b_p3_i = {3'b111, t_hsync_n, 1'b1, intrreq_n, 1'b1, loc_rxd};
 
 	mcs51 #(.IRAM_AW(7), .HAS_T2(1'b0), .XCH_PORT_LATCH(1'b1), .NMOS_PCON(1'b1), .PIN_S5P1(1'b1)) u_b (
-		.clk, .rst_n(b_rst_n), .osc_ce(ce_osc),
+		.clk, .ce(1'b1), .rst_n(b_rst_n), .osc_ce(ce_osc),
 		.code_addr(b_pc), .code_req(cb_req), .code_ack(cb_ack), .code_data(cb_data),
 		.xaddr(b_xaddr), .xdout(b_xdout), .xwr(b_xwr), .xrd(b_xrd), .xack(b_xack), .xdin(b_xdin),
 		.p0_i(8'hFF), .p1_i(b_p1_i), .p2_i(8'hFF), .p3_i(b_p3_i),

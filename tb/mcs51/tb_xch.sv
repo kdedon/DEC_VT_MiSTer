@@ -30,7 +30,7 @@ module tb_xch;
 			cd <= code[ca[3:0]];
 		end
 		mcs51 #(.XCH_PORT_LATCH(i == 1)) u_cpu (
-			.clk, .rst_n, .osc_ce,
+			.clk, .ce(1'b1), .rst_n, .osc_ce,
 			.code_addr(ca), .code_req(creq), .code_ack(cack), .code_data(cd),
 			.xaddr(), .xdout(), .xwr(), .xrd(), .xack(1'b0), .xdin(8'h00),
 			.p0_i(8'hFF), .p1_i(8'h0F), .p2_i(8'hFF), .p3_i(8'hFF),

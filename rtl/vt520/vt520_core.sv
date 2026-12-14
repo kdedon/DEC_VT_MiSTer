@@ -153,7 +153,7 @@ module vt520_core (
 	logic clr_on, cpu_rst_n;
 	always_ff @(posedge clk) cpu_rst_n <= rst_n && !clr_on;
 	mcs51 #(.IRAM_AW(8), .HAS_T2(1'b1)) u_cpu (
-		.clk, .rst_n(cpu_rst_n), .osc_ce(ce_cpu),
+		.clk, .ce(1'b1), .rst_n(cpu_rst_n), .osc_ce(ce_cpu),
 		.code_addr(pc_addr), .code_req, .code_ack(c_ack), .code_data(c_data),
 		.xaddr, .xdout, .xwr, .xrd, .xack, .xdin,
 		.p0_i(8'hFF), .p1_i, .p2_i(8'hFF), .p3_i,

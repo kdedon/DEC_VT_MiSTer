@@ -336,7 +336,7 @@ module tb_vt340;
 	// ------------------------------------------------------------ LK201
 `ifndef SYS
 	lk201 u_kbd (
-		.clk, .rst_n, .osc_ce(kb_ce && !`D.freeze), .rom_we(krom_we), .rom_addr(krom_addr), .rom_data(krom_data),
+		.clk, .ce(1'b1), .rst_n, .osc_ce(kb_ce && !`D.freeze), .rom_we(krom_we), .rom_addr(krom_addr), .rom_data(krom_data),
 		.lk401(1'b0), .matrix(144'd0), .rxd(kbd_txd), .txd(kbd_rxd), .leds(), .beep()
 	);
 `endif
