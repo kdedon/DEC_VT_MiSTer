@@ -31,6 +31,9 @@ SYS_SRCS := $(ROOT)/rtl/vt420/er5911.sv $(ROOT)/rtl/vt420/dc7166_regs.sv $(ROOT)
 ALL_SRCS := $(if $(SYS),$(SYS_SRCS)) $(SRCS)
 VFLAGS := $(if $(SYS),-DSYS) --binary --timing --timescale 1ps/1ps -O3 -j 2 --top-module tb_vt340 -Wno-fatal -Wno-lint -Wno-style \
           --x-initial unique --x-assign unique -CFLAGS -O2
+# PROF=gen: a profiling build; PROF=use: built with the profile its run left in OBJ
+VFLAGS += $(if $(filter gen,$(PROF)),-CFLAGS -fprofile-generate -LDFLAGS -fprofile-generate)
+VFLAGS += $(if $(filter use,$(PROF)),-CFLAGS -fprofile-use -CFLAGS -fprofile-correction -CFLAGS -Wno-missing-profile)
 
 .PHONY: run cmp clean
 run: $(OBJ)/Vtb_vt340 $(OBJ)/rom.hex $(OBJ)/krom.hex

@@ -29,6 +29,9 @@ SRCS := $(ROOT)/rtl/mcs51/mcs51_tmr.sv $(ROOT)/rtl/mcs51/mcs51_uart.sv $(ROOT)/r
         ../common/altddio_out.sv sdram_model.sv tb_core.sv
 VFLAGS := --binary --timing --timescale 1ps/1ps -O3 -j 2 --top-module tb_core -Wno-fatal -Wno-lint -Wno-style \
           --x-initial unique --x-assign unique -CFLAGS -O2
+# PROF=gen: a profiling build; PROF=use: built with the profile its run left in OBJ
+VFLAGS += $(if $(filter gen,$(PROF)),-CFLAGS -fprofile-generate -LDFLAGS -fprofile-generate)
+VFLAGS += $(if $(filter use,$(PROF)),-CFLAGS -fprofile-use -CFLAGS -fprofile-correction -CFLAGS -Wno-missing-profile)
 
 .PHONY: run clean factory-nvr smoothscroll
 run: $(OBJ)/Vtb_core $(OBJ)/rom.hex $(OBJ)/krom.hex $(NVRHEX)

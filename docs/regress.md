@@ -8,13 +8,20 @@ to run the suite, what it needs, and what each chunk checks.
 ## Running
 
     scripts/regress.sh [chunk ...]      # all chunks when none is named; -l lists them
+    JOBS=4 scripts/regress.sh           # 4 chunks at once
     make regress                        # the same, all chunks
 
 - A **chunk** is one named test. Each prints one PASS/FAIL line, also
   written to `$W/summary.txt`.
 - The exit status is 1 when any chunk failed.
-- Simulators run one at a time under `nice -n 15`, and wait while
-  MemAvailable is below `MINMEM` GB.
+- Simulators run under `nice -n 15`, and wait while MemAvailable is below
+  `MINMEM` GB.
+- `JOBS` > 1 runs that many chunks at once, longest first (the chunk's last
+  PASS time in `summary.txt`, else a built-in estimate). Each runs in its
+  own `SCOPE` and logs to `$W/job-<chunk>.log`. Chunks that build in the
+  source tree (lint and lint-emu; tb-lk201 and tb-lk401; tb-crt, tb-arb
+  and tb-vhold) or need core-net's output (core-crtload) share a job and
+  run in order.
 - No process runs longer than `CAP` seconds. Two chunks raise it: `tb-baud`
   to 3000, `emu-pack` to twice `CAP`.
 
@@ -34,6 +41,9 @@ Environment variables:
 | `NVR340` | (none) | 512-byte VT340 NVR (hackerb9's image) |
 | `ROM420` | `$BLAZE/roms/vt420/23-208E9-00.bin` | VT420 firmware (V1.4; `23-068E9-00.bin` runs V1.3) |
 | `ROM320` | `~/git/vterm/research/vt320-refs/23-054e7.e9` | VT320 ROM |
+| `JOBS` | 1 | chunks run at once |
+| `SCOPE` | `systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0` | wrapper for each job when `JOBS` > 1; empty for none |
+| `PGO` | 1 | 1: each bench is built twice, the second time with the profile of a short run of the first (about 1.25x faster, same results); 0: once |
 | `RECORD` | 0 | 1: write `tb/regress/*.md5` from this run |
 | `NETFILE` | (none) | core-net, core-crtload: `+netfile=` (window shared with a running `vt-netd -m <file>`) |
 | `CRTMIN` | 51 | tb-crt: PASS lines expected at least |

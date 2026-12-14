@@ -22,6 +22,7 @@ RECORD=${RECORD:-0}
 NETFILE=${NETFILE:-}                     # core-net: window shared with vt-netd -m <file>
 CRTMIN=${CRTMIN:-51}                     # tb-crt: PASS lines expected at least
 JOBS=${JOBS:-1}
+PGO=${PGO:-1}                            # 1: simulators built with a profile from a short run
 BASE=$ROOT/tb/regress
 SUM=$W/summary.txt
 NICE="nice -n 15"
@@ -43,6 +44,26 @@ memwait() {
 }
 # lk FILE cmd...: cmd holding FILE.lock (builds shared by parallel chunks)
 lk() { local f=$1; shift; { flock 9; "$@"; } 9> "$f.lock"; }
+# vbuild DIR OBJ "BIN FILE..." TRAIN make-args...: make the bench (tb/DIR) in OBJ.
+# PGO=1: a profiling build runs TRAIN (arguments, in OBJ) first.
+vbuild() {
+	local d=$ROOT/tb/$1 o=$2 t=$3 tr=$4 b p=; shift 4
+	b=${t%% *}
+	if [ "$PGO" = 1 ]; then
+		p=use
+		if ! make -q -C "$d" OBJ="$o" PROF=use "$@" "$o/$b" 2>/dev/null; then
+			rm -rf "$o"
+			make -C "$d" OBJ="$o" PROF=gen "$@" $(printf "$o/%s " $t) || return 1
+			(cd "$o" && timeout -k 30 "$CAP" $NICE ./$b +verilator+rand+reset+0 $tr > pgo.log 2>&1) \
+			  || { echo "training run failed"; return 1; }
+			rm -f "$o/$b" "$o"/*.o "$o"/*.a
+		fi
+	fi
+	make -C "$d" OBJ="$o" PROF=$p "$@" $(printf "$o/%s " $t)
+}
+TRCORE="+rom=rom.hex +krom=krom.hex +nvr=nvr.hex +ms=30 +out=."
+TR520="+rom=rom.hex +nvr=nvr.hex +ms=200 +trace=pgo.regs"
+TR340="+rom=rom.hex +krom=krom.hex +ms=50 +instant +trace=pgo.bus"
 # run LOG cmd...: one process, CAP seconds
 run() {
 	local lf=$1; shift
@@ -167,8 +188,8 @@ c_emu-pack() {
 
 # tb/core machine (VT420 or VT320): build, then windows
 core_build() {	# OBJ ROM
-	lk "$1" run "$1.build.log" make -C "$ROOT/tb/core" OBJ="$1" ROM="$2" BLAZE="$BLAZE" \
-	  "$1/Vtb_core" "$1/rom.hex" "$1/krom.hex"
+	lk "$1" vbuild core "$1" "Vtb_core rom.hex krom.hex nvr.hex" "$TRCORE$([ "$2" = "$ROM320" ] && echo " +vt320")" \
+	  ROM="$2" BLAZE="$BLAZE" > "$1.build.log" 2>&1
 }
 c_vt420() {
 	local o=$W/o420 d=$W/vt420
@@ -396,8 +417,8 @@ c_core-netflow() {
 c_core-netssu() {
 	local o=$W/o420n d=$W/netssu420
 	mkdir -p "$d"; rm -rf "$d"/windows.txt "$d"/netd.log.pty "$d"/vram_*.hex "$d"/nvr_*.hex
-	lk "$o" run "$o.build.log" make -C "$ROOT/tb/core" NETD=1 OBJ="$o" ROM="$ROM420" BLAZE="$BLAZE" \
-	  "$o/Vtb_core" "$o/rom.hex" "$o/krom.hex" || { echo build failed; return 1; }
+	lk "$o" vbuild core "$o" "Vtb_core rom.hex krom.hex nvr.hex" "$TRCORE" NETD=1 ROM="$ROM420" BLAZE="$BLAZE" \
+	  > "$o.build.log" 2>&1 || { echo build failed; return 1; }
 	python3 -I "$ROOT/tools/mknvr.py" --raw --model vt420 "$d/VT420.nvr" > /dev/null
 	python3 -I "$ROOT/tb/core/mkhex.py" "$d/VT420.nvr" "$d/nvr_in.hex"
 	windows "$d" 1000 25500 $NICE "$o/Vtb_core" +verilator+rand+reset+0 +rom="$o/rom.hex" \
@@ -417,8 +438,8 @@ c_core-netssu() {
 c_core-netclose() {
 	local o=$W/o420n d=$W/netclose
 	mkdir -p "$d"; rm -rf "$d"/*.ppm "$d"/windows.txt "$d"/netd.log.pty
-	lk "$o" run "$o.build.log" make -C "$ROOT/tb/core" NETD=1 OBJ="$o" ROM="$ROM420" BLAZE="$BLAZE" \
-	  "$o/Vtb_core" "$o/rom.hex" "$o/krom.hex" || { echo build failed; return 1; }
+	lk "$o" vbuild core "$o" "Vtb_core rom.hex krom.hex nvr.hex" "$TRCORE" NETD=1 ROM="$ROM420" BLAZE="$BLAZE" \
+	  > "$o.build.log" 2>&1 || { echo build failed; return 1; }
 	python3 -I "$ROOT/tools/mknvr.py" --raw --model vt420 "$d/VT420.nvr" > /dev/null
 	python3 -I "$ROOT/tb/core/mkhex.py" "$d/VT420.nvr" "$d/nvr_in.hex"
 	python3 -I "$ROOT/tb/vt520/mkdld.py" "$d/dld.in"
@@ -442,7 +463,7 @@ v5() {	# name ms extra-make-args... -- runargs
 	mkdir -p "$d"; rm -f "$d"/windows.txt
 	# the binary is shared, ROM and NVR images are the chunk's own
 	rm -f "$d.hex/rom.hex" "$d.hex/nvr.hex"
-	lk "$W/o520" run "$d.build.log" make -C "$ROOT/tb/vt520" BLAZE="$BLAZE" OBJ="$W/o520" "$W/o520/Vtb_vt520" \
+	lk "$W/o520" vbuild vt520 "$W/o520" "Vtb_vt520 rom.hex nvr.hex" "$TR520" BLAZE="$BLAZE" > "$d.build.log" 2>&1 \
 	  && run "$d.hex.log" make -C "$ROOT/tb/vt520" BLAZE="$BLAZE" OBJ="$d.hex" "${mk[@]}" "$d.hex/rom.hex" "$d.hex/nvr.hex" \
 	  || { echo build failed; return 1; }
 	windows "$d" 5000 "$ms" $NICE "$W/o520/Vtb_vt520" +verilator+rand+reset+0 +rom="$d.hex/rom.hex" \
@@ -536,8 +557,8 @@ c_vt340-baud() {
 	[ -n "$NVR340" ] && [ -f "$NVR340" ] || { echo "NVR340 not set"; return 1; }
 	mkdir -p "$d" "$o"; rm -f "$d"/windows.txt
 	lk "$W/VT340.rom" rom340 || { echo "VT340.rom failed"; return 1; }
-	lk "$o" run "$d.build.log" make -C "$ROOT/tb/vt340" ROM="$W/VT340.rom" OBJ="$o" BLAZE="$BLAZE" \
-	  "$o/Vtb_vt340" "$o/rom.hex" "$o/krom.hex" || { echo build failed; return 1; }
+	lk "$o" vbuild vt340 "$o" "Vtb_vt340 rom.hex krom.hex" "$TR340" ROM="$W/VT340.rom" BLAZE="$BLAZE" \
+	  > "$d.build.log" 2>&1 || { echo build failed; return 1; }
 	python3 -I -c "import sys; open(sys.argv[2],'w').write(''.join('%02X\n'%b for b in open(sys.argv[1],'rb').read()))" "$NVR340" "$d/nvr.hex"
 	python3 -I "$ROOT/tb/common/mkbaud.py" "$d/s.bin" --frames 2 --scroll > "$d/s.sec"
 	windows "$d" 2000 46000 $NICE "$o/Vtb_vt340" +verilator+rand+reset+0 +rom="$o/rom.hex" +krom="$o/krom.hex" \
@@ -635,8 +656,8 @@ c_vt520-netssu() {
 	local d=$W/netssu o=$W/o520n
 	mkdir -p "$d/b" "$o"; rm -rf "$d"/windows.txt "$d"/netd.log.pty "$d"/b/*
 	python3 -I "$ROOT/tools/mknvr.py" --raw --model vt520 --base "$BLAZE/roms/vt520/nvr-factory.bin" "$d/ssu.nvr" > /dev/null
-	run "$d.build.log" make -C "$ROOT/tb/vt520" NETD=1 BLAZE="$BLAZE" OBJ="$o" NVR="$d/ssu.nvr" \
-	  "$o/Vtb_vt520" "$o/rom.hex" "$o/nvr.hex" || { echo build failed; return 1; }
+	vbuild vt520 "$o" "Vtb_vt520 rom.hex nvr.hex" "$TR520" NETD=1 BLAZE="$BLAZE" NVR="$d/ssu.nvr" \
+	  > "$d.build.log" 2>&1 || { echo build failed; return 1; }
 	windows "$d" 5000 40500 $NICE "$o/Vtb_vt520" +verilator+rand+reset+0 +rom="$o/rom.hex" +nvr="$o/nvr.hex" \
 	  +ms=40500 +ppm="$d/b/f" +snap=18300,19200,20100,21000,25900,26800 +txt="$d/b/f_end.txt" \
 	  +keys="$ROOT/tb/vt520/netssu.keys" +ssu="$ROOT/tb/vt520/netssu.peer" +ssulog="$d/netd.log" \
@@ -669,8 +690,8 @@ v340() {	# name ms model-env -- runargs
 	mkdir -p "$d" "$o"; rm -f "$d"/windows.txt
 	lk "$W/VT340.rom" rom340 || { echo "VT340.rom failed"; return 1; }
 	m340 "$n" $(( (ms + 1000) / 1000 )) "${env[@]}" || { echo "model failed"; return 1; }
-	lk "$o" run "$d.build.log" make -C "$ROOT/tb/vt340" ROM="$W/VT340.rom" OBJ="$o" BLAZE="$BLAZE" \
-	  "$o/Vtb_vt340" "$o/rom.hex" "$o/krom.hex" || { echo build failed; return 1; }
+	lk "$o" vbuild vt340 "$o" "Vtb_vt340 rom.hex krom.hex" "$TR340" ROM="$W/VT340.rom" BLAZE="$BLAZE" \
+	  > "$d.build.log" 2>&1 || { echo build failed; return 1; }
 	python3 -I -c "import sys; open(sys.argv[2],'w').write(''.join('%02X\n'%b for b in open(sys.argv[1],'rb').read()))" "$NVR340" "$d/nvr.hex"
 	windows "$d" 2000 "$ms" $NICE "$o/Vtb_vt340" +verilator+rand+reset+0 +rom="$o/rom.hex" +krom="$o/krom.hex" \
 	  +ms="$ms" +trace="$d/bus.log" +nvr="$d/nvr.hex" +instant $ra || { echo "window over cap"; return 1; }
@@ -687,8 +708,8 @@ c_vt340-hsync() {
 	[ -n "$NVR340" ] && [ -f "$NVR340" ] || { echo "NVR340 not set"; return 1; }
 	mkdir -p "$d" "$o"; rm -f "$d"/windows.txt
 	lk "$W/VT340.rom" rom340 || { echo "VT340.rom failed"; return 1; }
-	lk "$o" run "$d.build.log" make -C "$ROOT/tb/vt340" ROM="$W/VT340.rom" OBJ="$o" BLAZE="$BLAZE" \
-	  "$o/Vtb_vt340" "$o/rom.hex" "$o/krom.hex" || { echo build failed; return 1; }
+	lk "$o" vbuild vt340 "$o" "Vtb_vt340 rom.hex krom.hex" "$TR340" ROM="$W/VT340.rom" BLAZE="$BLAZE" \
+	  > "$d.build.log" 2>&1 || { echo build failed; return 1; }
 	python3 -I -c "import sys; open(sys.argv[2],'w').write(''.join('%02X\n'%b for b in open(sys.argv[1],'rb').read()))" "$NVR340" "$d/nvr.hex"
 	windows "$d" 3000 9000 $NICE "$o/Vtb_vt340" +verilator+rand+reset+0 +rom="$o/rom.hex" +krom="$o/krom.hex" \
 	  +ms=9000 +nvr="$d/nvr.hex" || { echo "window over cap"; return 1; }
@@ -702,8 +723,8 @@ c_vt340-prn() {
 	[ -n "$NVR340" ] && [ -f "$NVR340" ] || { echo "NVR340 not set"; return 1; }
 	mkdir -p "$d" "$o"; rm -f "$d"/windows.txt
 	lk "$W/VT340.rom" rom340 || { echo "VT340.rom failed"; return 1; }
-	lk "$o" run "$d.build.log" make -C "$ROOT/tb/vt340" SYS=1 ROM="$W/VT340.rom" OBJ="$o" BLAZE="$BLAZE" \
-	  "$o/Vtb_vt340" "$o/rom.hex" "$o/krom.hex" || { echo build failed; return 1; }
+	lk "$o" vbuild vt340 "$o" "Vtb_vt340 rom.hex krom.hex" "$TR340" SYS=1 ROM="$W/VT340.rom" BLAZE="$BLAZE" \
+	  > "$d.build.log" 2>&1 || { echo build failed; return 1; }
 	python3 -I -c "import sys; open(sys.argv[2],'w').write(''.join('%02X\n'%b for b in open(sys.argv[1],'rb').read()))" "$NVR340" "$d/nvr.hex"
 	printf 'AB\r\n\033[i' > "$d/s.bin"
 	windows "$d" 1500 22500 $NICE "$o/Vtb_vt340" +verilator+rand+reset+0 +rom="$o/rom.hex" +krom="$o/krom.hex" \
@@ -744,7 +765,12 @@ runseq() {
 		else result "$c" FAIL $((SECONDS - t0)) "$(echo "$out" | tail -1)"; nf=$((nf + 1)); fi
 	done
 }
-[ $seq = 1 ] && { runseq $SEL; exit $nf; }
+if [ $seq = 1 ]; then
+	runseq $SEL
+	f=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.peak
+	[ -r "$f" ] && log "memory peak $(($(cat "$f") >> 20)) MB"
+	exit $nf
+fi
 
 # Parallel: each job is a chunk, or chunks that share an in-tree build or
 # core-net's output, run in order.  Longest first: the last PASS time in
