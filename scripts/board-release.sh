@@ -2,12 +2,13 @@
 # Board release test: each check loads the core on the MiSTer, feeds the
 # terminal through vt-netd, takes screenshots of ascal's stored frame
 # (native size) and compares them pixel for pixel with references.
-#   scripts/board-release.sh [-n] [-l] [--record] RBF [check ...]
+#   scripts/board-release.sh [-n] [-l] [--record] RBF [check ... | tp | all]
 #     -n, --dry-run  print every board command, run none
 #     -l             list the checks
 #     --record       a check without a reference saves its settled shot as one
 # Environment: MISTER_PW (asked for when unset), MISTER_HOST, REFS, W,
-# NETD (ARM vt-netd; default from releases/vt-netd_*.zip), BLAZE, NVR340.
+# NETD (ARM vt-netd; default from releases/vt-netd_*.zip), BLAZE, NVR340,
+# TP (third-party programs and streams, tools/board/thirdparty.sh).
 # docs/regress.md, "Board release test".
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,6 +18,7 @@ REFS=${REFS:-$W/refs}
 BLAZE=${BLAZE:-$HOME/git/vterm/blaze}
 NVR340=${NVR340:-}
 NETD=${NETD:-}
+TP=${TP:-$W/thirdparty}
 PTY=${PTY:-/run/mister-serial}
 NSHOT=${NSHOT:-5}                 # shots per check, 0.5 s apart
 INI_MD5=def8dc652acf1d02a50459e6b9f18f5b
@@ -26,9 +28,13 @@ T_DIR=$F/_Test
 CFG_DIR=$F/config
 BT="python3 -I $ROOT/tools/board/bt.py"
 
-CHECKS="boot-vt320 boot-vt330 boot-vt340 boot-vt420 boot-vt510 boot-vt520 boot-vt525
+BASE="boot-vt320 boot-vt330 boot-vt340 boot-vt420 boot-vt510 boot-vt520 boot-vt525
 dld-vt320 dld-vt420 dld-vt520 dld-vt525 ascii-vt520 baud-vt320 baud-vt420 baud-vt520
 naws-vt420 naws-vt520 netflow-vt420 prn-vt340"
+# third-party programs and streams (tools/board/thirdparty.sh)
+TPCHECKS="v340-vt340 v340-vt330 demo-vt320 demo-vt340 demo-vt420 demo-vt520 soko-vt320 soko-vt340
+soko-vt420 rex-vt420 rex-vt520 rex-vt525 dsr-vt340 modes-vt340"
+CHECKS="$BASE $TPCHECKS"
 
 DRY=0 RECORD=0 RBF=
 SEL=()
@@ -36,18 +42,29 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	-n|--dry-run) DRY=1 ;;
 	--record) RECORD=1 ;;
-	-l) echo $CHECKS; exit 0 ;;
+	-l) echo "base:" $BASE; echo "tp:" $TPCHECKS; exit 0 ;;
 	-*) echo "unknown option $1"; exit 2 ;;
-	*) if [ -z "$RBF" ]; then RBF=$1; else SEL+=("$1"); fi ;;
+	*) if [ -z "$RBF" ]; then RBF=$1
+	   elif [ "$1" = all ]; then SEL+=($CHECKS)
+	   elif [ "$1" = tp ]; then SEL+=($TPCHECKS)
+	   else SEL+=("$1"); fi ;;
 	esac
 	shift
 done
 [ -n "$RBF" ] && [ -f "$RBF" ] || { echo "usage: $0 [-n] [-l] [--record] RBF [check ...]"; exit 2; }
-[ ${#SEL[@]} -gt 0 ] || SEL=($CHECKS)
+[ ${#SEL[@]} -gt 0 ] || SEL=($BASE)
 for c in "${SEL[@]}"; do echo " $CHECKS " | tr '\n' ' ' | grep -q " $c " || { echo "no check $c"; exit 2; }; done
 
 mkdir -p "$W" "$REFS"
+for c in "${SEL[@]}"; do
+	case ${c%%-*} in v340|demo|soko|rex|dsr|modes)
+		"$ROOT/tools/board/thirdparty.sh" "$TP" || { echo "third-party files missing"; exit 1; }
+		break ;;
+	esac
+done
+V=$TP/src/hackerb9/vt340test
 T=$(mktemp -d "${TMPDIR:-/tmp}/bt.XXXXXX")
+mkdir "$T/empty"
 SUM=$W/summary.txt
 : > "$SUM"
 STAMP=$(date +%Y%m%d%H%M%S)
@@ -58,6 +75,7 @@ CFG_SAVE=$W/DEC_VT_v2.CFG.orig
 CFG_MD5=
 B_NETD=/tmp/${SET}_vt-netd
 B_NETPID=/tmp/${SET}_netd.pid
+B_BRPID=/tmp/${SET}_bridge.pid
 NETD_PID=
 
 log() { echo "$(date +%T) $*"; }
@@ -134,9 +152,10 @@ cleanup() {
 			echo "vt-netd PID $NETD_PID is not ours any more; not killed"
 		fi
 	fi
+	unbridge
 	restore_cfg
-	rmb "$B_RBF" "$B_MGL" "$B_NETD" "$B_NETPID" /tmp/${SET}_s1.bin \
-	  /tmp/${SET}_ans.bin /tmp/${SET}_prn.bin
+	rmb "$B_RBF" "$B_MGL" "$B_NETD" "$B_NETPID" "$B_BRPID" /tmp/${SET}_s1.bin \
+	  /tmp/${SET}_ans.bin /tmp/${SET}_prn.bin /tmp/${SET}_xon.bin
 	for c in "${SEL[@]}"; do rmb "$T_DIR/${SET}_$c.nvr"; done
 	# no new config file may be left; none is removed here
 	if [ "$DRY" = 1 ]; then b "ls -1 $CFG_DIR"
@@ -186,15 +205,32 @@ put "$RBF" "$B_RBF"
 
 # ---- one check: NVR and OSD status for it, core load, boot
 boot_s() {	# seconds from load_core: the bench's power-up plus about 12 s of loading
-	case $1 in vt320) echo 20 ;; vt330|vt340) echo 30 ;; vt420) echo 27 ;; *) echo 26 ;; esac
+	case $1 in vt320) echo 20 ;; vt420) echo 27 ;; *) echo 26 ;; esac
+}
+# xon: after load_core, Comm1's new pty (the old one goes with the FPGA
+# reconfiguration), then the VT330/VT340's power-up XON or 25 s.  Bytes sent
+# before it are lost.  The reader clears IXON, or vt-netd takes the DC1 as
+# flow control.
+xon() {
+	b "p=$PTY/comm1; o=/tmp/${SET}_xon.bin; s=\$(date +%s)
+	  i=0; while [ -e \$p ] && [ \$i -lt 75 ]; do sleep 0.2; i=\$((i+1)); done
+	  i=0; until [ -e \$p ] || [ \$i -ge 200 ]; do sleep 0.2; i=\$((i+1)); done
+	  [ -e \$p ] || { echo 'no $PTY/comm1'; exit 1; }
+	  stty -F \$p -ixon; cat \$p > \$o & r=\$!
+	  i=0; until [ -n \"\$(tr -dc '\\021' < \$o)\" ] || [ \$i -ge 50 ]; do sleep 0.5; i=\$((i+1)); done
+	  stty -F \$p ixon; kill \$r
+	  if [ -n \"\$(tr -dc '\\021' < \$o)\" ]; then echo \"XON \$((\$(date +%s) - s)) s after the load\"
+	  else echo 'no XON in 25 s'; fi; rm -f \$o"
 }
 nvr() {	# check model out
 	local a=()
 	case $2 in
 	vt320) [ "${1%%-*}" = baud ] && a=(--speed 19200) ;;
 	vt420) [ "${1%%-*}" = baud ] && a=(--speed 38400) ;;
-	vt520) a=(--base "$BLAZE/roms/vt520/nvr-factory.bin"); [ "${1%%-*}" = naws ] && a+=(--ports comm1 comm2 comm3 off) ;;
-	vt525) a=(--base "$BLAZE/roms/vt525/nvr-factory.bin") ;;
+	# VT5xx: the factory image (S1 Comm1, S2 Comm2) as the benches use it;
+	# the VT525's session bar shows one icon per session with a port
+	vt520|vt525) a=(--base "$BLAZE/roms/$2/nvr-factory.bin" --ports comm1 comm2 off off)
+		[ "${1%%-*}" = naws ] && a=(--base "$BLAZE/roms/$2/nvr-factory.bin" --ports comm1 comm2 comm3 off) ;;
 	vt330|vt340) [ -f "$NVR340" ] || return 1; a=(--base "$NVR340" --keep-map) ;;
 	esac
 	python3 -I "$ROOT/tools/mknvr.py" --model "$2" "${a[@]}" "$3" > /dev/null
@@ -209,9 +245,19 @@ start() {	# check model [cfg flags]: core loaded, power-up done
 	put "$T/nvr" "$T_DIR/${SET}_$c.nvr" && put "$T/mgl" "$B_MGL" && put "$T/cfg" "$B_CFG" || return 1
 	vol_ok || { echo "DEC_VT_volume.cfg is not 03: stop"; return 1; }
 	cmd "load_core $B_MGL"
-	log "$c: loaded, waiting $(boot_s "$m") s"
-	[ "$DRY" = 1 ] || sleep "$(boot_s "$m")"
-	b "for i in \$(seq 20); do [ -e $PTY/comm1 ] && exit 0; sleep 1; done; exit 1" || { echo "no $PTY/comm1"; return 1; }
+	case $m in
+	vt330|vt340)
+		log "$c: loaded, waiting for XON"
+		xon || return 1
+		# the "OK" banner stays until a character comes; boot shoots it
+		[ "${c%%-*}" = boot ] && return 0
+		printf '\r\033[H\033[2J' > "$T/wake"; send "$T/wake" comm1 || return 1
+		[ "$DRY" = 1 ] || sleep 1 ;;
+	*)
+		log "$c: loaded, waiting $(boot_s "$m") s"
+		[ "$DRY" = 1 ] || sleep "$(boot_s "$m")"
+		b "for i in \$(seq 20); do [ -e $PTY/comm1 ] && exit 0; sleep 1; done; exit 1" || { echo "no $PTY/comm1"; return 1; } ;;
+	esac
 }
 send() {	# local-file port: write it into the port's pty (the writer closes at once)
 	put "$1" "/tmp/${SET}_s1.bin" && b "cat /tmp/${SET}_s1.bin > $PTY/$2; rm -f /tmp/${SET}_s1.bin"
@@ -260,6 +306,55 @@ judge() {
 	done
 	[ -f "$W/${c}_1.png" ] && $BT cmp "$W/${c}_1.png" "$r" "$W/${c}_diff.png" > /dev/null
 	echo "$best"; return 1
+}
+
+# ---- third-party programs on the host, joined to Comm1's pty through ssh:
+# the terminal answers their queries.  The board end keeps the reader's PID.
+BRIDGE="SSH_ASKPASS=$T/pw.sh SSH_ASKPASS_REQUIRE=force DISPLAY=x ssh ${SSHO[*]} root@$HOST \
+ 'cat $PTY/comm1 & r=\$!; echo \$r > $B_BRPID; cat > $PTY/comm1; kill \$r; rm -f $B_BRPID'"
+unbridge() {	# a reader left by a broken bridge: killed by PID after checking its command line
+	local p
+	p=$(b "cat $B_BRPID 2> /dev/null") || return 0
+	[ -n "$p" ] && [ "$DRY" = 0 ] || return 0
+	if b "tr '\\0' ' ' < /proc/$p/cmdline" | grep -q "^cat $PTY/comm1 "; then b "kill $p"; fi
+	rmb "$B_BRPID"
+}
+# sub NAME [MAX]: settle, shots and judge for one of a check's screens
+sub() {
+	local o r
+	settle "${2:-30}"; shots "$1"; o=$(judge "$1"); r=$?
+	echo "$1: $o"
+	echo "$1" >> "$T/sub.$([ $r = 0 ] && echo pass || echo fail)"
+}
+subsum() {	# the check's verdict from its screens
+	local p f
+	p=$(cat "$T/sub.pass" 2> /dev/null | wc -l); f=$(cat "$T/sub.fail" 2> /dev/null | tr '\n' ' ')
+	rm -f "$T/sub.pass" "$T/sub.fail"
+	[ -z "$f" ] && { echo "$p screens match"; return 0; }
+	echo "$p match, differ: $f"; return 1
+}
+# play CHECK KEYS [bt.py play options] -- PROG ARGS: PROG on the host through
+# the bridge; each "shot NAME" of KEYS is judged as CHECK_NAME
+play() {
+	local c=$1 k=$2 a n pin pout; shift 2
+	if [ "$DRY" = 1 ]; then
+		echo "host\$ bt.py play --keys $k --bridge (ssh to $PTY/comm1) $*" >&2
+		for n in $(awk '$1 == "shot" { print $2 }' "$k"); do sub "${c}_$n"; done
+		return 0
+	fi
+	coproc PLAY { $BT play --keys "$k" --cwd "$T/empty" --bridge "$BRIDGE" "$@" 2> "$T/play.err"; }
+	exec {pin}<&"${PLAY[0]}" {pout}>&"${PLAY[1]}"
+	while read -r -u $pin a n; do
+		case $a in
+		shot) sub "${c}_$n"; echo ok >&$pout ;;
+		done) echo "program exit $n" ;;
+		esac
+	done
+	exec {pin}<&- {pout}>&-
+	wait
+	unbridge
+	[ -s "$T/play.err" ] && tail -3 "$T/play.err"
+	return 0
 }
 
 # ---- checks; each prints its detail and returns 0 on PASS
@@ -331,6 +426,76 @@ g = open(sys.argv[1], "rb").read().replace(b"\x11", b"")
 w = b"AB" + b"\r\n" * 24
 print("%d bytes, %s" % (len(g), "match" if g == w else "differ: " + g[:24].hex(" ")))
 sys.exit(g != w)' "$T/prn.bin"
+}
+
+# third-party screens end with the cursor hidden (DECTCEM): a blinking
+# cursor keeps settle waiting for its phase
+# Soft reset before each vt340test screen (RIS reruns the self-test, ~17.5 s):
+# CAN ends an open string; DECSTR; normal screen (background_select_2 leaves
+# reverse), jump scroll, sixel scrolling; the VT340's factory map (sixel
+# colours in the order that also reaches entry 0, then DECRSTS; percents that
+# floor and round to the 4-bit levels); home, erase all (single-width lines).
+# VT330: its grey map is left alone.
+V340MAP='1;2;20;20;80/2;2;80;14;14/3;2;20;80;20/4;2;80;20;80/5;2;20;80;80/6;2;80;80;20/7;2;47;47;47/8;2;27;27;27/9;2;34;34;60/10;2;60;27;27/11;2;34;60;34/12;2;60;34;60/13;2;34;60;60/14;2;60;60;34/15;2;80;80;80/0;2;0;0;0'
+v340reset() {	# model out
+	printf '\030\033\\\033[!p\033[?5l\033[?4l\033[?80l' > "$2"
+	[ "$1" = vt340 ] && printf '\033P0;1;0q#%s\033\\\033P2$p%s\033\\' "${V340MAP//\//#}" "$V340MAP" >> "$2"
+	printf '\033[H\033[2J' >> "$2"
+}
+ck_v340() {	# vt340test: each script's screen after a soft reset
+	local f
+	start "$1" "$2" || return 1
+	v340reset "$2" "$T/rst"
+	for f in $(ls "$TP"/gen/v340/*.vt | LC_ALL=C sort); do
+		{ cat "$T/rst" "$f"; printf '\033[?25l'; } > "$T/s.bin"
+		send "$T/s.bin" comm1 || return 1
+		sub "${1}_$(basename "$f" .vt)" 40
+	done
+	subsum
+}
+ck_demo() {	# soft-font demo screens for the model's cell size
+	local f g
+	case $2 in vt320) g=320 ;; vt330|vt340) g=340 ;; *) g=420 ;; esac
+	start "$1" "$2" || return 1
+	for f in $(ls "$TP"/gen/demo/*$g*.vt | LC_ALL=C sort); do
+		{ printf '\033[!p\033[H\033[2J'; cat "$f"; printf '\033[?25l'; } > "$T/s.bin"
+		send "$T/s.bin" comm1 || return 1
+		sub "${1}_$(basename "$f" .vt)"
+	done
+	subsum
+}
+ck_soko() {	# VT Sokoban on the host: every level solved, a screen per level
+	start "$1" "$2" || return 1
+	play "$1" "$TP/gen/soko.keys" --timeout 1500 -- "$TP/bin/vtsokoban"
+	subsum
+}
+ck_rex() {	# VT-Rex (random, timed): played once live with --record, then replayed
+	local v=$REFS/$1.vt
+	if [ ! -s "$v" ]; then
+		[ "$RECORD" = 1 ] || { echo "no recorded stream $v (--record plays one)"; return 1; }
+		start "$1" "$2" || return 1
+		printf 'idle 5\nstop\nend\n' > "$T/rex.keys"
+		play "$1" "$T/rex.keys" --rec "$T/rex.bin" --timeout 180 -- "$TP/bin/vtrex"
+		if [ "$DRY" = 1 ]; then v=$T/rex.bin; : > "$v"
+		elif [ "$(wc -c < "$T/rex.bin")" -lt 2000 ] || grep -q requires "$T/rex.bin"; then
+			echo "no game recorded: $(tr -cd '[:print:]' < "$T/rex.bin" | tail -c 80)"; return 1
+		else cp "$T/rex.bin" "$v"; echo "recorded $v"; fi
+	fi
+	start "$1" "$2" && send "$v" comm1 || return 1
+	settle 60; shots "$1"; judge "$1"
+}
+ck_dsr() {	# vt340test dsr_multiple: the reports against a real VT340's
+	start "$1" "$2" || return 1
+	echo 'exit 60' > "$T/dsr.keys"
+	play "$1" "$T/dsr.keys" --rec "$T/dsr.bin" --timeout 90 -- /bin/bash --noprofile --norc "$V/j4james/dsr_multiple.sh"
+	[ "$DRY" = 1 ] || $BT dsr "$T/dsr.bin" "$V/j4james/dsr_multiple.output"
+}
+ck_modes() {	# vt340test checkmode: DECRQM for every known mode against a real VT340's
+	start "$1" "$2" || return 1
+	echo 'exit 300' > "$T/modes.keys"
+	play "$1" "$T/modes.keys" --stdout "$T/modes.md" --env timeout=1 --timeout 330 -- \
+	  /bin/bash --noprofile --norc "$V/checkmode" --output-markdown
+	[ "$DRY" = 1 ] || $BT modes "$T/modes.md" "$V/j4james/trawlmodes-default.md"
 }
 
 fails=0 t_all=$SECONDS

@@ -9,6 +9,10 @@
   bt.py same A.png B.png                     exit 0 if the two shots are equal
   bt.py refs W DIR                           the regress run W's last frames as DIR/<check>.png
   bt.py da STREAM ANSWERS                    one DA answer per DA request
+  bt.py play [opts] --bridge CMD -- PROG ...  run PROG on a pty joined to the terminal
+  bt.py soko LEVELDIR OUT                    play script solving every level
+  bt.py dsr REC EXPECTED                     dsr_multiple's reports against EXPECTED
+  bt.py modes GOT EXPECTED                   checkmode tables, row by row
 
 Bench frames: tb/core PPM (background, normal, bold in its own palette),
 tb/vt520 PGM (levels 0, 85, 170, 255) and the VT525's PPM (RAMDAC colour).
@@ -157,6 +161,327 @@ def cmd_da(a):
     other = re.sub(rb'\x1b\[\?[0-9;]*c|[\x11\x13]', b'', ans)
     print('%d DA requests, %d answers%s' % (n, len(got), ', other bytes %r' % other[:16] if other else ''))
     return 0 if len(got) == n and len(set(got)) <= 1 and not other else 1
+
+
+def cmd_play(a):
+    """Run PROG on a host pty whose other end is the terminal: BRIDGE (a
+    shell command, ssh to the board) carries PROG's output to the line's pty
+    and the terminal's answers back.  --keys runs a script, one directive a
+    line, while the bytes flow:
+      idle S     wait until PROG has written nothing for S seconds
+                 (counted from the last keys at the earliest)
+      sleep S    wait S seconds
+      keys TEXT  type TEXT (Python escapes) as if from the keyboard
+      shot NAME  print "shot NAME", go on after a line on stdin
+      stop       stop recording
+      exit S     wait up to S seconds for PROG to exit
+      end        stop PROG
+    --rec FILE keeps every byte PROG wrote to the terminal.  --sync N holds
+    PROG's output end to end, as a serial line's flow control would: after
+    N bytes, at the end of a write outside any escape sequence, a DSR
+    (CSI 5 n) follows and PROG's output stays stopped (TCOOFF) until the
+    terminal's CSI 0 n comes back, which is not passed on; after 2 s
+    without it PROG goes on and the answer is still removed.  Prints
+    "done RC BYTES" at the end."""
+    import codecs
+    import fcntl
+    import pty
+    import select
+    import signal
+    import subprocess
+    import termios
+    import time
+    o = {'--rec': None, '--stdout': None, '--keys': None, '--cwd': '/', '--timeout': '600', '--bridge': None,
+         '--sync': None}
+    env = {'PATH': '/usr/bin:/bin', 'HOME': '/nonexistent', 'LC_ALL': 'C', 'TERM': 'vt220'}
+    i = 0
+    while a[i] != '--':
+        if a[i] == '--env':
+            k, v = a[i + 1].split('=', 1)
+            env[k] = v
+        else:
+            o[a[i]] = a[i + 1]
+        i += 2
+    prog = a[i + 1:]
+    script = [ln.split(None, 1) for ln in open(o['--keys']).read().splitlines() if ln.strip()] if o['--keys'] else []
+    br = subprocess.Popen(['/bin/sh', '-c', o['--bridge']], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    m, sl = pty.openpty()
+    out = open(o['--stdout'], 'wb') if o['--stdout'] else sl
+
+    def ctty():
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    pr = subprocess.Popen(prog, stdin=sl, stdout=out, stderr=sl, cwd=o['--cwd'], env=env,
+                          start_new_session=True, preexec_fn=ctty)
+    sync = int(o['--sync']) if o['--sync'] is not None else None
+    if sync is None:
+        os.close(sl)
+    rec = open(o['--rec'], 'wb') if o['--rec'] else None
+    bin_, bout = br.stdin.fileno(), br.stdout.fileno()
+    for fd in (m, bin_, bout):
+        os.set_blocking(fd, False)
+    to_term, to_prog = bytearray(), bytearray()
+    t_end = time.monotonic() + float(o['--timeout'])
+    last = time.monotonic()
+    nbytes = 0
+    alive = True
+    waiting = None          # (kind, deadline or value)
+    # --sync: escape-sequence state at the end of PROG's output (0 ground,
+    # 1 ESC, 2 CSI, 3 string, 4 ESC in a string), bytes since the last DSR,
+    # answers still to remove, the stop's deadline, bridge bytes held back
+    sy = {'st': 0, 'n': 0, 'strip': 0, 'stop': None, 'hold': b''}
+    ANS = (b'\x1b[0n', b'\x9b0n')
+
+    def esc_state(st, d):
+        for c in d:
+            if st == 0:
+                st = 1 if c == 0x1B else 3 if c in (0x90, 0x9D, 0x9E, 0x9F, 0x98) else 2 if c == 0x9B else 0
+            elif st == 1:
+                st = 2 if c == 0x5B else 3 if c in (0x50, 0x5D, 0x5E, 0x5F, 0x58) else 1 if 0x20 <= c <= 0x2F else 0
+            elif st == 2:
+                st = 0 if 0x40 <= c <= 0x7E else 2
+            elif st == 3:
+                st = 4 if c == 0x1B else 0 if c in (0x9C, 0x07) else 3
+            else:
+                st = 0 if c == 0x5C else 3
+        return st
+
+    def resume():
+        sy['stop'] = None
+        termios.tcflow(sl, termios.TCOON)
+
+    def unsync(d):
+        # remove our DSR answers; a partial one at the end waits for more
+        d = sy['hold'] + d
+        sy['hold'] = b''
+        while sy['strip']:
+            i = min([j for j in (d.find(a) for a in ANS) if j >= 0], default=-1)
+            if i < 0:
+                break
+            d = d[:i] + d[i + (4 if d[i] == 0x1B else 3):]
+            sy['strip'] -= 1
+            if sy['stop'] is not None:
+                resume()
+        if sy['strip']:
+            for a in ANS:
+                for k in range(len(a) - 1, 0, -1):
+                    if d.endswith(a[:k]):
+                        sy['hold'], d = d[-k:], d[:-k]
+                        return d
+        return d
+
+    def pump(dt):
+        nonlocal last, nbytes, alive, rec
+        if sync is not None and sy['stop'] is not None and time.monotonic() > sy['stop']:
+            resume()
+        rd = alive and (sync is None or sy['stop'] is None)
+        r = [bout] + ([m] if rd else [])
+        w = ([bin_] if to_term else []) + ([m] if to_prog and alive else [])
+        if waiting and waiting[0] == 'shot':
+            r.append(0)
+        rr, ww, _ = select.select(r, w, [], dt)
+        if m in rr:
+            try:
+                d = os.read(m, 65536)
+            except OSError:
+                d = b''
+            if d:
+                to_term.extend(d)
+                nbytes += len(d)
+                last = time.monotonic()
+                if rec:
+                    rec.write(d)
+                if sync is not None:
+                    sy['st'] = esc_state(sy['st'], d)
+                    sy['n'] += len(d)
+                    if sy['st'] == 0 and sy['n'] >= sync:
+                        to_term.extend(b'\x1b[5n')
+                        sy['n'] = 0
+                        sy['strip'] += 1
+                        sy['stop'] = time.monotonic() + 2
+                        termios.tcflow(sl, termios.TCOOFF)
+            else:
+                alive = False
+        elif sync is not None and rd and m not in rr and pr.poll() is not None:
+            alive = False   # the slave stays open here: no hang-up to see
+        if bout in rr:
+            d = os.read(bout, 65536)
+            if not d:
+                raise SystemExit('bridge closed')
+            to_prog.extend(unsync(d) if sync is not None else d)
+        if bin_ in ww:
+            del to_term[:os.write(bin_, to_term)]
+        if m in ww:
+            try:
+                del to_prog[:os.write(m, to_prog)]
+            except OSError:
+                to_prog.clear()
+        return 0 in rr
+    rc = None
+    try:
+        for d in script + [['exit', '5'], ['end']]:
+            op, arg = d[0], (d[1] if len(d) > 1 else '')
+            if op == 'idle':
+                while alive and time.monotonic() - last < float(arg) and time.monotonic() < t_end:
+                    pump(0.1)
+            elif op == 'sleep':
+                t = time.monotonic() + float(arg)
+                while time.monotonic() < t:
+                    pump(0.1)
+            elif op == 'keys':
+                to_prog.extend(codecs.decode(arg, 'unicode_escape').encode('latin-1'))
+                while to_prog and alive:
+                    pump(0.1)
+                last = time.monotonic()
+            elif op == 'shot':
+                print('shot', arg, flush=True)
+                waiting = ('shot', arg)
+                while not pump(0.1):
+                    pass
+                sys.stdin.readline()
+                waiting = None
+            elif op == 'stop':
+                if rec:
+                    rec.close()
+                rec = None
+            elif op == 'exit':
+                t = time.monotonic() + float(arg)
+                while alive and time.monotonic() < t:
+                    pump(0.1)
+            elif op == 'end':
+                break
+            if time.monotonic() > t_end:
+                print('timeout', file=sys.stderr)
+                break
+        t = time.monotonic() + 10
+        while to_term and time.monotonic() < t:
+            pump(0.1)
+    finally:
+        if sync is not None:
+            termios.tcflow(sl, termios.TCOON)
+        if pr.poll() is None:
+            os.killpg(pr.pid, signal.SIGKILL)
+        rc = pr.wait()
+        br.stdin.close()
+        try:
+            br.wait(10)
+        except subprocess.TimeoutExpired:
+            br.kill()
+        if rec:
+            rec.close()
+    print('done', rc, nbytes, flush=True)
+    return 0
+
+
+def soko_level(txt):
+    """Push-optimal solution of one level as w/a/s/d keys."""
+    from collections import deque
+    rows = txt.rstrip('\n').split('\n')
+    wall, goal, box, me = set(), set(), set(), None
+    for y, r in enumerate(rows):
+        for x, ch in enumerate(r):
+            if ch == '#':
+                wall.add((x, y))
+            if ch in '.*+':
+                goal.add((x, y))
+            if ch in '$*':
+                box.add((x, y))
+            if ch in '@+':
+                me = (x, y)
+    w, h = max(len(r) for r in rows), len(rows)
+    dirs = ((0, -1, 'w'), (0, 1, 's'), (-1, 0, 'a'), (1, 0, 'd'))
+
+    def free(c):
+        return 0 <= c[0] < w and 0 <= c[1] < h and c not in wall
+
+    live, q = set(goal), deque(goal)     # cells a box can still go to a goal from
+    while q:
+        c = q.popleft()
+        for dx, dy, _ in dirs:
+            f, p = (c[0] - dx, c[1] - dy), (c[0] - 2 * dx, c[1] - 2 * dy)
+            if f not in live and free(f) and free(p):
+                live.add(f)
+                q.append(f)
+
+    def walk(src, boxes):   # cell -> path from src
+        p = {src: ''}
+        q = deque([src])
+        while q:
+            c = q.popleft()
+            for dx, dy, k in dirs:
+                n = (c[0] + dx, c[1] + dy)
+                if n not in p and free(n) and n not in boxes:
+                    p[n] = p[c] + k
+                    q.append(n)
+        return p
+    start = (frozenset(box), me)
+    seen = {start: None}
+    q = deque([start])
+    while q:
+        st = q.popleft()
+        boxes, pos = st
+        if boxes <= goal:
+            keys = []
+            while seen[st]:
+                st, path = seen[st]
+                keys.append(path)
+            return ''.join(reversed(keys))
+        reach = walk(pos, boxes)
+        for b in sorted(boxes):
+            for dx, dy, k in dirs:
+                fr, to = (b[0] - dx, b[1] - dy), (b[0] + dx, b[1] + dy)
+                if fr not in reach or to not in live or to in boxes:
+                    continue
+                n = ((boxes - {b}) | {to}, b)
+                if n not in seen:
+                    seen[n] = (st, reach[fr] + k)
+                    q.append(n)
+    raise SystemExit('no solution')
+
+
+def cmd_soko(a):
+    """Play script: first screen, then per level the solving keys, a shot of
+    the completed level and N for the next; Q at the end."""
+    d, out = a
+    names = sorted(n for n in os.listdir(d) if n.endswith('.sok'))
+    s = ['idle 3', 'shot start']
+    for i, n in enumerate(names):
+        s += ['keys ' + soko_level(open(os.path.join(d, n)).read()), 'idle 2', 'shot %s' % n[:-4]]
+        s += ['keys n', 'idle 2'] if i < len(names) - 1 else ['keys q', 'exit 10']
+    open(out, 'w').write('\n'.join(s) + '\n')
+
+
+def plain(p):
+    """Text lines of a byte stream: escape sequences and CRs removed."""
+    t = re.sub(rb'\x1b\[[0-9;?>!$ ]*[@-~]|\x1b[ -/]*[0-~]|\r', b'', open(p, 'rb').read())
+    return t.decode('latin-1').split('\n')
+
+
+def cmd_dsr(a):
+    pick = re.compile(r'^(DSR-|ANSI |DEC )')
+    got = [ln.rstrip() for ln in plain(a[0]) if pick.match(ln)]
+    exp = [ln.rstrip() for ln in open(a[1], encoding='latin-1').read().split('\n') if pick.match(ln)]
+    bad = [(e, g) for e, g in zip(exp, got) if e != g]
+    for e, g in bad:
+        print('expected %s\n     got %s' % (e, g))
+    print('%d reports, %d differ%s' % (len(exp), len(bad), '' if len(got) == len(exp) else ', %d lines read' % len(got)))
+    return 0 if got and len(got) == len(exp) and not bad else 1
+
+
+def cmd_modes(a):
+    def rows(p):
+        r = {}
+        for ln in open(p, encoding='latin-1'):
+            f = ln.split('|')
+            if len(f) > 2 and f[0].strip().isdigit():
+                r[int(f[0])] = f[1].strip()
+        return r
+    got, exp = rows(a[0]), rows(a[1])
+    bad = ['%d: %s, expected %s' % (k, got.get(k, '-'), exp.get(k, '-'))
+           for k in sorted(set(got) | set(exp)) if got.get(k) != exp.get(k)]
+    for b in bad:
+        print(b)
+    print('%d modes, %d differ' % (len(exp), len(bad)))
+    return 0 if got and not bad else 1
 
 
 def main():

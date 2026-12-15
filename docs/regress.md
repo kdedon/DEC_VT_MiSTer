@@ -220,7 +220,8 @@ MiSTer instead: each check loads the core, feeds the terminal through
 vt-netd's Raw lines and compares screenshots pixel for pixel. A release
 gate is the quick tier, a fit and this run (about 16 min, all checks).
 
-    scripts/board-release.sh RBF [check ...]   # all checks when none is named
+    scripts/board-release.sh RBF [check ...]   # the base checks when none is named
+    scripts/board-release.sh RBF tp            # the third-party checks (or all)
     scripts/board-release.sh -n RBF            # print every board command, run none
     scripts/board-release.sh -l                # list the checks
     scripts/board-release.sh --record RBF      # save shots where a reference is missing
@@ -255,6 +256,48 @@ gate is the quick tier, a fit and this run (about 16 min, all checks).
 | netflow-vt420 | 6000 bytes as `netflood.py` | shot = reference | recorded |
 | prn-vt340 | `ESC [ i` on Comm1 | Comm3 bytes = AB, 24 CR LF | fixed |
 
+VT5xx NVRs are the factory image (S1 Comm1, S2 Comm2) as on the benches:
+the VT525's session bar shows an icon per session with a port.
+
+VT330 and VT340 drop host bytes until their power-up XON (about 17.5 s
+into the self-test) and show "VT340 OK" until a character comes. Their
+checks read Comm1's pty for that XON (25 s at most), then send CR, home
+and erase; boot-vt330/340 shoots the banner instead. The other models
+take their streams at the bench times plus loading (`dld`, `baud`
+benches), so they wait a fixed time.
+
+RIS reruns the VT340 self-test, so the v340 screens get a soft reset:
+CAN, DECSTR, DECSCNM, DECSCLM and DECSDM reset, the factory colour map
+(VT340 only), home and erase all. The map goes as sixel colours (in the
+order 1-15, 0, which lands right whether the firmware assigns them by
+index or in sequence) and as DECRSTS. Its percents are the smallest that
+give each 4-bit level: V1.1 floors (79 % gives 11, not 12), so
+vt340test's `resetpalette` scripts would load a darker map.
+
+### Third-party checks
+
+`tools/board/thirdparty.sh TP` (run by the script; `TP` defaults to
+`W/thirdparty`) fetches the files of `tools/board/thirdparty.txt`
+(pinned commits, sha256 checked), builds with the host's `cc`/`g++` from
+an empty directory with a clean environment, and checks the generated
+streams' sha256. Nothing third-party is in the repo. Script streams get
+LF to CR LF, as through a tty. Screens end with the cursor hidden so
+settle does not wait on its blink. References are goldens (`--record` on
+the release rbf), `REFS/<check>_<screen>.png`.
+
+Host programs run on a pty joined to Comm1's pty by ssh (`bt.py play`),
+so the terminal answers their DA, DSR and DECRQM; the board end's reader
+PID is kept in `/tmp/DVTBT_bridge.pid` and killed after a check.
+
+| Check | What | Pass | Board time |
+|---|---|---|---|
+| v340-vt340, -vt330 | hackerb9/vt340test: 18 j4james scripts (sixel, DECDWL/DHL, margins, colour) and 9 demos (Kermit, ReGIS, sixel, DEC Technical), a soft reset before each | 27 screens = goldens | ~9 min |
+| demo-vt320, -vt340, -vt420, -vt520 | soft-font demo screens of vtsokoban (`make demo`), vtraid, vtcity for the cell size | 3 or 5 screens | ~2 min |
+| soko-vt320, -vt340, -vt420 | VT Sokoban, every level solved by `bt.py soko` (push-optimal BFS), N to the next | first screen + 24 levels | ~8 min |
+| rex-vt420, -vt520, -vt525 | VT-Rex (random, timed) played once with `--record` until game over (no keys), kept as `REFS/<check>.vt`, then replayed | shot = golden | ~1.5 min (record ~3) |
+| dsr-vt340 | vt340test `dsr_multiple.sh` | 14 reports = a real VT340's | ~1 min |
+| modes-vt340 | vt340test `checkmode --output-markdown` (every known mode) | rows = a real VT340's trawl | ~2 min |
+
 What the script keeps on the board:
 
 - Before each core load `config/DEC_VT_volume.cfg` must read 03, or the
@@ -274,7 +317,7 @@ What the script keeps on the board:
   read from `games/DEC_VT`.
 - The release zip's vt-netd runs from `/tmp` with `--ssu=off` and is
   stopped by its PID (after checking its command line); a vt-netd
-  already running stops the test. With TD/SMP on, vt-netd's probe puts
-  the VT5xx factory line (four sessions on Comm1) into sessions, and the
-  plain pty then drops the streams. Nothing is added to the boot.
+  already running stops the test. With TD/SMP on, vt-netd's probe can
+  put a VT5xx line into sessions, and the plain pty then drops the
+  streams. Nothing is added to the boot.
 - Core loads only; the run ends by loading the menu.
