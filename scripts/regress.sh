@@ -23,14 +23,21 @@ NETFILE=${NETFILE:-}                     # core-net: window shared with vt-netd 
 CRTMIN=${CRTMIN:-51}                     # tb-crt: PASS lines expected at least
 JOBS=${JOBS:-1}
 PGO=${PGO:-1}                            # 1: simulators built with a profile from a short run
+VERILATOR=${VERILATOR:-verilator}        # with VERILATOR_ROOT, if set: the Verilator to build with
+export VERILATOR
 BASE=$ROOT/tb/regress
 SUM=$W/summary.txt
 NICE="nice -n 15"
 mkdir -p "$W"
 
-CHUNKS="lint lint-emu tb-units tb-lk201 tb-lk401 tb-adder tb-bmem tb-crt tb-arb tb-vhold
+CHUNKS="lint lint-emu tb-units tb-lk201 tb-lk401 tb-adder tb-bmem tb-crt tb-arb tb-vhold tb-whine tb-ledovl
 vt420 vt420-lk401 vt420-kbsw vt420-dld vt420-dld2 vt320 vt320-dld vt320-setup vt520 vt525 vt510 vt510-rstclr vt520-kbdbat vt520-nvr vt520-dld vt525-dld vt520-ascii vt340 vt330 vt340-hsync vt340-prn core-net core-crtload core-netflow core-netclose
 core-naws vt520-naws vt520-netref vt520-netssu core-netssu emu-pack tb-baud vt520-baud vt420-baud vt320-baud vt340-baud"
+# TIER=quick: lint, unit and keyboard benches, the packed ROMs, one boot per CPU
+QUICK="lint lint-emu tb-units tb-lk201 tb-lk401 tb-crt tb-arb tb-vhold tb-whine tb-ledovl emu-pack vt520-kbdbat
+vt420 vt320 vt520 vt340 core-net"
+TIER=${TIER:-full}
+case $TIER in quick) CHUNKS=$QUICK ;; full) ;; *) echo "TIER is quick or full"; exit 2 ;; esac
 
 log() { echo "$(date +%T) $*"; }
 result() {	# name PASS|FAIL seconds detail
@@ -49,10 +56,13 @@ lk() { local f=$1; shift; { flock 9; "$@"; } 9> "$f.lock"; }
 vbuild() {
 	local d=$ROOT/tb/$1 o=$2 t=$3 tr=$4 b p=; shift 4
 	b=${t%% *}
+	# objects from another Verilator are rebuilt
+	local v; v=$($VERILATOR --version) || return 1
+	[ "$(cat "$o/verilator.txt" 2>/dev/null)" = "$v" ] || { rm -rf "$o"; mkdir -p "$o"; echo "$v" > "$o/verilator.txt"; }
 	if [ "$PGO" = 1 ]; then
 		p=use
 		if ! make -q -C "$d" OBJ="$o" PROF=use "$@" "$o/$b" 2>/dev/null; then
-			rm -rf "$o"
+			find "$o" -mindepth 1 ! -name verilator.txt -delete
 			make -C "$d" OBJ="$o" PROF=gen "$@" $(printf "$o/%s " $t) || return 1
 			(cd "$o" && timeout -k 30 "$CAP" $NICE ./$b +verilator+rand+reset+0 $tr > pgo.log 2>&1) \
 			  || { echo "training run failed"; return 1; }
@@ -138,6 +148,8 @@ c_tb-lk401() {
 	run "$W/tb-lk401.log" make -C "$ROOT/tb/lk201" lk401 BLAZE="$BLAZE" || return 1
 	run "$W/tb-lk401cells.log" make -C "$ROOT/tb/lk201" cells401 BLAZE="$BLAZE" && grep -m1 "^PASS" "$W/tb-lk401cells.log"
 }
+c_tb-whine()  { run "$W/tb-whine.log" make -C "$ROOT/tb/whine" OUT="$W/whine" && echo "$(grep -c ok "$W/whine/whine.log") checks ok"; }
+c_tb-ledovl() { run "$W/tb-ledovl.log" make -C "$ROOT/tb/ledovl" OUT="$W/ledovl" && echo "$(grep -c ok "$W/ledovl/ledovl.log") panels ok"; }
 c_tb-adder() { run "$W/tb-adder.log" make -C "$ROOT/tb/vt340_adder" all scroll && grep -m1 -i 'busy' "$W/tb-adder.log"; }
 c_tb-bmem()  { run "$W/tb-bmem.log" make -C "$ROOT/tb/vt340_bmem" && echo ok; }
 # tb/crt runs many short simulations from one make: each one is capped
@@ -776,12 +788,14 @@ fi
 # core-net's output, run in order.  Longest first: the last PASS time in
 # SUM, else EST.
 TOGETHER="lint,lint-emu tb-lk201,tb-lk401 tb-crt,tb-arb,tb-vhold core-net,core-crtload"
-declare -A EST=([vt420-dld2]=19811 [vt420-baud]=14400 [core-netclose]=14400 [vt340-prn]=13238 [vt320-baud]=12800
-	[core-netssu]=12298 [vt340-baud]=11907 [vt420-dld]=11315 [core-netflow]=10800 [vt420-lk401]=9617 [vt420-kbsw]=9617
-	[vt420]=8424 [vt320-setup]=8373 [core-naws]=7794 [vt320-dld]=7235 [vt520-baud]=5100 [vt320]=4073 [vt520-netssu]=3701
-	[tb-baud]=2257 [vt340]=2209 [vt330]=2055 [vt520-ascii]=1859 [tb-units]=1640 [core-crtload]=1411 [core-net]=1330
-	[vt525-dld]=1330 [vt520-dld]=1286 [tb-crt]=1280 [vt510]=1169 [vt525]=1137 [vt520]=1079 [tb-lk401]=780 [tb-adder]=774
-	[tb-vhold]=643 [tb-lk201]=311 [tb-bmem]=30 [lint]=5 [lint-emu]=3 [tb-arb]=1)
+declare -A EST=([vt420-dld2]=10482 [vt340-prn]=8596 [vt340-baud]=7732 [core-netclose]=7619 [vt420-baud]=7619
+	[vt320-baud]=6772 [core-netssu]=6507 [vt420-dld]=5987 [core-netflow]=5714 [vt520-baud]=5100
+	[vt420-lk401]=5088 [vt420-kbsw]=5088 [vt420]=4449 [vt320-setup]=4430 [core-naws]=4124 [vt320-dld]=3828
+	[vt520-netssu]=3701 [tb-crt]=2347 [tb-baud]=2257 [vt320]=2113 [vt520-ascii]=1859 [vt510-rstclr]=1800
+	[vt520-nvr]=1800 [vt520-naws]=1800 [vt520-netref]=1800 [tb-units]=1464 [vt340]=1434 [vt330]=1334
+	[vt525-dld]=1330 [tb-vhold]=1303 [vt520-dld]=1286 [vt510]=1169 [vt340-hsync]=1169 [vt525]=1137 [vt520]=1136
+	[tb-lk401]=786 [tb-adder]=774 [core-crtload]=747 [core-net]=667 [tb-whine]=635 [emu-pack]=551 [tb-lk201]=329
+	[vt520-kbdbat]=122 [tb-ledovl]=121 [tb-bmem]=30 [lint]=4 [lint-emu]=3 [tb-arb]=1)
 [ -f "$SUM" ] && while read -r c r t _; do [ "$r" = PASS ] && EST[$c]=${t%s}; done < "$SUM"
 jobq() {	# "seconds chunk..." per job
 	local g c j left=" $SEL "
@@ -805,7 +819,7 @@ reap() {	# wait for one job to end
 	done
 }
 
-log "regress in $W (cap ${CAP} s per process, $JOBS at once)" | tee -a "$SUM"
+log "regress in $W (cap ${CAP} s per process, $JOBS at once, $($VERILATOR --version))" | tee -a "$SUM"
 if [ "$JOBS" -le 1 ]; then
 	runseq $SEL
 else
