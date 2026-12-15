@@ -23,6 +23,7 @@ tb/*/*.log
 !tb/lk201/sweep.log
 /out/
 regress-out/
+board-out/
 *.nvr
 tb/vt520/tssu/
 tb/vt520/ref520s/

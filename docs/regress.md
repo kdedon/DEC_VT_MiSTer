@@ -212,3 +212,69 @@ Used in tb/core, tb/vt520 and tb/vt340 (`+snapevery=<ms> +snapdir=<dir>`,
   no ROM data).
 - After an intended change to what a machine shows, re-record with
   `RECORD=1 scripts/regress.sh <chunk>` and say why in the commit.
+
+## Board release test
+
+`scripts/board-release.sh` runs the long boot and stream chunks on a
+MiSTer instead: each check loads the core, feeds the terminal through
+vt-netd's Raw lines and compares screenshots pixel for pixel. A release
+gate is the quick tier, a fit and this run (about 16 min, all checks).
+
+    scripts/board-release.sh RBF [check ...]   # all checks when none is named
+    scripts/board-release.sh -n RBF            # print every board command, run none
+    scripts/board-release.sh -l                # list the checks
+    scripts/board-release.sh --record RBF      # save shots where a reference is missing
+
+- `MISTER_PW` gives the root password (asked for when unset). ssh and
+  scp get it through `SSH_ASKPASS` from a script in a temporary
+  directory, removed at the end.
+- Shots and diffs go to `W` (default `board-out`), one line per check
+  to `W/summary.txt`; references are `REFS/<check>.png` (default
+  `W/refs`).
+- `tools/board/bt.py refs <regress W> REFS` turns a regress run's last
+  frames into references where that frame is the settled screen;
+  `--record` with a known-good rbf (the last release's) makes the
+  others. A check shoots once the screen has not changed for 4.5 s
+  (cursor blink allowed) and passes when one of its 5 shots (0.5 s
+  apart, so both cursor phases) equals the reference. tb/vt520's frame
+  is always 802 x 480; below a shorter raster (VT510: 432 lines) it is
+  background and is not compared.
+- Screenshots are ascal's stored frame at the core's size (`screenshot
+  NAME.png` on `/dev/MiSTer_cmd`): the HDMI mode must be at least 1224
+  wide. The test's OSD settings give the bench's raster: Border Off
+  (the text area only), Phosphor Amber, every effect and the keyboard
+  lights off; `bt.py` maps bench levels to crt_tint's amber knots.
+
+| Check | Stream | Pass | Reference |
+|---|---|---|---|
+| boot-MODEL (all seven) | none | shot = reference | vt320, vt510, vt520, vt525: the chunk's last frame; others recorded |
+| dld-vt320, -vt420, -vt520, -vt525 | `mkdld.py` on Comm1; the writer closes at once (core-netclose without F4) | `dldchk.py` on the shot; shot = reference | the -dld chunk's last frame |
+| ascii-vt520 | `mkascii.py` | shot = reference | vt520-ascii's 16 s frame |
+| baud-vt320, -vt420, -vt520 | `mkbaud.py --frames 2 --scroll --smooth 4 --no-pause` (no rate sweep) at the NVR's speed | one DA answer per request, nothing else; shot = reference | vt320-baud, vt420-baud's last frame; vt520 recorded |
+| naws-vt420, -vt520 | DECCOLM, DECSNLS on Comm2 (and Comm3) | `stty size` of each Raw line | fixed |
+| netflow-vt420 | 6000 bytes as `netflood.py` | shot = reference | recorded |
+| prn-vt340 | `ESC [ i` on Comm1 | Comm3 bytes = AB, 24 CR LF | fixed |
+
+What the script keeps on the board:
+
+- Before each core load `config/DEC_VT_volume.cfg` must read 03, or the
+  run stops; no volume file is written or removed. MiSTer.ini's md5 is checked at the start and end.
+- The launcher has no setname, so Main uses DEC_VT's own config. The
+  test's OSD settings go into `config/DEC_VT_v2.CFG`: before the first
+  load the file is copied to `W/DEC_VT_v2.CFG.orig` (md5 kept), and at
+  the end, also on an abort, the exact bytes are put back and the md5
+  checked (or the file removed if there was none). A leftover `.orig`
+  stops the next run.
+- Every other file it writes has the prefix `DVTBT`: the rbf, launcher
+  and test NVRs in `_Test`, screenshots, and vt-netd and its files in
+  `/tmp`. Each is removed by its exact name; leftovers from an earlier
+  run stop it. A new config file is reported, not removed.
+- The NVR is a fresh `mknvr.py` copy per check (the user's in
+  `games/DEC_VT` are never mounted); `boot0.rom` and `boot1.rom` are
+  read from `games/DEC_VT`.
+- The release zip's vt-netd runs from `/tmp` with `--ssu=off` and is
+  stopped by its PID (after checking its command line); a vt-netd
+  already running stops the test. With TD/SMP on, vt-netd's probe puts
+  the VT5xx factory line (four sessions on Comm1) into sessions, and the
+  plain pty then drops the streams. Nothing is added to the boot.
+- Core loads only; the run ends by loading the menu.
