@@ -372,6 +372,7 @@ struct chan
 	uint64_t lretry;
 	// pty
 	int pfd, slave, pfail;
+	int pstop;               // slave stopped by us: 1 VSTOP, 2 TCOOFF
 	short prev;
 	char plabel[48], pts[64], link[200];
 	uint64_t pretry;
@@ -669,6 +670,7 @@ static void pty_close(chan *p)
 	}
 	p->pfd = -1;
 	p->slave = 0;
+	p->pstop = 0;
 	p->ptyq_len = 0;
 	p->link[0] = p->pts[0] = 0;
 }
@@ -1366,6 +1368,7 @@ static void pty_open(chan *p, int idx, uint64_t now)
 	}
 	p->pfd = m;
 	p->pfail = 0;
+	p->pstop = 0;
 	p->ws_c = p->ws_r = 0;
 	p->prev = POLLHUP;   // the slave is closed until someone opens it
 	p->slave = 0;
@@ -1403,8 +1406,9 @@ static void pty_watch(chan *p)
 }
 
 // Queued bytes to the slave, the slave's bytes to coreq (also those
-// written just before the slave closed).
-static void pty_io(chan *p)
+// written just before the slave closed). gate: read only while coreq
+// holds less, and fill it to no more; 0: while 1 KB is free.
+static void pty_io(chan *p, int gate)
 {
 	if (p->pfd < 0) return;
 	if (p->slave && p->ptyq_len)
@@ -1414,15 +1418,55 @@ static void pty_io(chan *p)
 		{
 			memmove(p->ptyq, p->ptyq + r, p->ptyq_len - r);
 			p->ptyq_len -= (int)r;
+			// with IXANY any byte restarts the slave
+			struct termios t;
+			if (p->pstop == 1 && !tcgetattr(p->pfd, &t) && (t.c_iflag & IXANY)) p->pstop = 0;
 		}
 		else if (r < 0 && errno != EAGAIN && errno != EINTR) p->ptyq_len = 0;
 	}
-	if ((p->prev & POLLIN) && COREQ - p->coreq_len >= 1024)
+	int n = gate ? gate - p->coreq_len : COREQ - p->coreq_len >= 1024 ? 1024 : 0;
+	if ((p->prev & POLLIN) && n > 0)
 	{
 		uint8_t buf[1024];
-		ssize_t r = read(p->pfd, buf, sizeof buf);
+		ssize_t r = read(p->pfd, buf, n < (int)sizeof buf ? n : sizeof buf);
 		if (r > 0) core_put(p, buf, (int)r);
 	}
+}
+
+// TCOOFF, or TCOOFF then TCOON (which also ends a stop by VSTOP), on the
+// slave side.
+static int pty_tcflow(chan *p, int on)
+{
+	int s = open(p->pts, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+	if (s < 0) return -1;
+	int r = ioctl(s, TCXONC, TCOOFF);
+	if (!r && on) r = ioctl(s, TCXONC, TCOON);
+	close(s);
+	return r;
+}
+
+// Stop or restart the slave's output, as a UART's receiver passes
+// XOFF/XON to the line discipline: a writer then blocks in write(). Its
+// VSTOP/VSTART go in as input; when that input is full, TCXONC instead.
+static void pty_hold(chan *p, int stop)
+{
+	if (p->pfd < 0 || !!stop == !!p->pstop) return;
+	if (p->pstop == 2) { if (!pty_tcflow(p, 1)) p->pstop = 0; return; }
+	struct termios t;
+	if (tcgetattr(p->pfd, &t)) return;
+	// IXON cleared: the line discipline restarted a stop by VSTOP itself
+	if (!stop && p->pstop == 1 && !(t.c_iflag & IXON)) { p->pstop = 0; return; }
+	uint8_t c = t.c_cc[stop ? VSTOP : VSTART];
+	if ((t.c_iflag & IXON) && c != (uint8_t)_POSIX_VDISABLE && write(p->pfd, &c, 1) == 1)
+		p->pstop = stop ? 1 : 0;
+	else if (!pty_tcflow(p, !stop)) p->pstop = stop ? 2 : 0;
+}
+
+// Bytes the slave has written that vt-netd has not read.
+static int pty_inq(chan *p)
+{
+	int n = 0;
+	return ioctl(p->pfd, FIONREAD, &n) ? 0 : n;
 }
 
 // ---- commands on a pty ----
@@ -2030,7 +2074,7 @@ static void ssu_service(port *pt, uint64_t now)
 				c->pid = 0;
 				c->exit_t = now ? now : 1;
 			}
-			if (!c->exit_t) pty_io(c);
+			if (!c->exit_t) pty_io(c, 0);
 			else if (c->pfd >= 0 && COREQ - c->coreq_len >= 1024)
 			{
 				// what the command wrote before it ended
@@ -2383,7 +2427,14 @@ static void port_service(int i, volatile uint64_t *w, uint64_t now)
 	if (mode == VTN_M_DIAL) dial_tick(p, now);
 	ssh_step(p, now);
 	net_io(p);
-	pty_io(p);
+	// Under XON/XOFF a raw line's pty is read only while the queue holds
+	// less than the RX window, and the slave is stopped while the core
+	// says XOFF or the pty already holds a window: a local writer then
+	// blocks, as on a UART, instead of running ahead of the terminal.
+	int win = rx_window ? rx_window : pt->win;
+	int gate = mode == VTN_M_RAW && !pt->eng && pt->fc ? (win < 16 ? 16 : win > 1024 ? 1024 : win) : 0;
+	pty_io(p, gate);
+	pty_hold(p, gate && p->slave && (pt->xoff || pty_inq(p) >= gate));
 
 	if (pt->eng) ssu_service(pt, now);
 	if (mode == VTN_M_RAW && !pt->eng)
@@ -2414,7 +2465,7 @@ static void port_service(int i, volatile uint64_t *w, uint64_t now)
 		pt->rate_rd = rx_rd;
 		pt->rate_t = now;
 	}
-	int win = rx_window ? rx_window : pt->win;
+	win = rx_window ? rx_window : pt->win;
 	if (pt->fc) room = pt->xoff ? 0 : (win < (int)S ? win : (int)S) - (int)(pt->rx_wr - rx_rd);
 	uint8_t sbuf[1024];
 	const uint8_t *src = p->coreq;

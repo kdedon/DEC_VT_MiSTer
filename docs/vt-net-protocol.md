@@ -155,7 +155,8 @@ Unchanged from vt-net.
   - XON/XOFF from the core's line (§7): while it is in effect vt-netd
     keeps at most a window in RX (4 ms of the rate at which the core
     takes RX, 16-128 bytes, or `--rx-window`) and puts none
-    in after an XOFF until XON.
+    in after an XOFF until XON; a raw line's pty is then read and
+    stopped by the same window (§7, Raw mode).
 - **Pacing.** The core takes RX bytes no faster than the line's
   programmed rate (a byte per character time). The guest sees real line
   timing, which matters for the C900's SLIP at 6 MHz.
@@ -398,10 +399,19 @@ the poll waits on the network.
 - **Window size.** The pty's size (TIOCSWINSZ) follows +8; 0 x 0 with +8
   bit 32 set. A TD/SMP session's pty takes its +14/+15 word, else +8.
 - **XON/XOFF.** While the pty has IXON, DC1/DC3 (its VSTART/VSTOP) from
-  the core are flow control (IXANY honoured) and are not written to the
-  pty, so its line discipline never stops. This holds after the writer
-  closes the slave, and what it wrote before closing is still delivered.
-  Without IXON, or with only a TCP client, they are data.
+  the core are flow control (IXANY honoured), as on a UART:
+  - vt-netd reads the pty only while its queue to the core holds less
+    than the RX window (16-128 bytes, or `--rx-window`, at most 1 KB).
+  - The slave is stopped while the core is in XOFF or the pty holds a
+    window of unread bytes, so a writer blocks in write(). vt-netd
+    writes the slave's VSTOP/VSTART into the master; when the slave's
+    input is full, TCXONC on the slave instead. A slave closed while
+    stopped is restarted; clearing IXON restarts it too.
+  - A single large write still goes into the pty's own buffer (about
+    20 KB on Linux 6.8) before the next stop.
+  This holds after the writer closes the slave, and what it wrote
+  before closing is still delivered. Without IXON, or with only a TCP
+  client, they are data and the 4 KB queue fills as before.
 - **Open or not.** The slave counts as open while the master does not
   report a hang-up. Core bytes are dropped while neither the slave nor a
   TCP client is open. DCD = slave open or TCP client; DSR and CTS are

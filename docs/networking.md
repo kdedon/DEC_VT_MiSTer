@@ -140,7 +140,9 @@ agetty -L 9600 /run/mister-serial/comm1 vt420
   Raw, the core is unloaded or vt-netd stops.
 - XON/XOFF from the terminal work as on a serial port: honoured while
   the device has `ixon` set (the default), passed as data once a program
-  clears it.
+  clears it. While honoured, the terminal's XOFF, or output it has not
+  yet taken, blocks the writing program, so it stays a fraction of a
+  second ahead of a slow terminal rather than seconds.
 - A program that sets the device raw (`stty raw`, Python `tty.setraw`)
   clears `ixon`: set it again, or a slow terminal is overrun.
 - A writer may close the device at once (`cat file >

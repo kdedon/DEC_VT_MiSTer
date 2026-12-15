@@ -383,6 +383,76 @@ static int acc(int l, int ms)
 	return -1;
 }
 
+// A writer on the slave against a core that takes RX slowly: one write
+// of `chunk` per pass, faster than the core; how far it runs ahead of
+// what the core has taken once it has been going for a while.
+static size_t lead_run(int s, int line, int chunk, int ms, size_t *wrote)
+{
+	term_on(0, 1 << 30, 0);
+	T.line = line;
+	T.proc = line;
+	T.cap = 1 << 30;
+	std::string d = pattern(chunk, 3);
+	size_t o = 0, lead = 0;
+	uint64_t t0 = now_us();
+	while (now_us() - t0 < ms * 1000ULL)
+	{
+		ssize_t n = write(s, d.data(), d.size());
+		if (n > 0) o += n;
+		step();
+		if (now_us() - t0 > ms * 500ULL && o - out[0].size() > lead) lead = o - out[0].size();
+	}
+	*wrote = o;
+	return lead;
+}
+
+static void lead_tests(const std::string &link)
+{
+	int s = open(link.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+	struct termios t;
+	tcgetattr(s, &t);
+	t.c_iflag |= IXON;
+	tcsetattr(s, TCSANOW, &t);
+	run_ms(20);
+	char what[160];
+
+	// 1 byte a pass, about 1000 bytes/s: the RX window settles at 16
+	size_t wrote, lead = lead_run(s, 1, 16, 1500, &wrote);
+	snprintf(what, sizeof what, "IXON, slow core: writer at most %zu bytes ahead (%zu written)", lead, wrote);
+	check(lead <= 256 && wrote > 1000, what);
+
+	// a fast core is not slowed: 64 KB in 2 KB writes
+	T.port = -1;
+	run_ms(200);
+	term_on(0, 1 << 30, 0);
+	T.port = -1;
+	std::string d = pattern(2048, 9);
+	size_t o = 0;
+	uint64_t t0 = now_us();
+	while (out[0].size() < 65536 && now_us() - t0 < 5000000)
+	{
+		if (o < 65536)
+		{
+			ssize_t n = write(s, d.data(), 65536 - o < d.size() ? 65536 - o : d.size());
+			if (n > 0) o += n;
+		}
+		step();
+	}
+	snprintf(what, sizeof what, "IXON, fast core: 64 KB in %llu ms", (unsigned long long)((now_us() - t0) / 1000));
+	check(out[0].size() == 65536 && now_us() - t0 < 3000000, what);
+
+	// IXON off: as before, the queue and pty fill ahead of the core
+	t.c_iflag &= ~IXON;
+	tcsetattr(s, TCSANOW, &t);
+	run_ms(20);
+	lead = lead_run(s, 1, 16, 600, &wrote);
+	snprintf(what, sizeof what, "-ixon, slow core: writer %zu bytes ahead, unchanged", lead);
+	check(lead > 4096, what);
+	T.port = -1;
+	close(s);
+	run_ms(50);
+}
+
 static void flow_tests(void)
 {
 	core_start(10, 2, 2, VTN_M_RAW);
@@ -417,29 +487,37 @@ static void flow_tests(void)
 	tx_byte(0, 0x11);
 	run_ms(100);
 
-	// Hold: XOFF with an empty buffer stops output until XON
+	// Hold: XOFF stops output and the slave's writer until XON (the
+	// bytes written just before are taken with the XOFF, not sent)
 	T.port = -1;
 	out[0].clear(); cur[0] = 0;
-	send(0, "\x13");
-	run_ms(10);
 	if (write(s, "held", 4) != 4) {}
+	send(0, "\x13");
 	run_ms(50);
 	check(out[0].empty(), "XOFF: nothing reaches the core");
+	check(write(s, "more", 4) < 0 && errno == EAGAIN, "XOFF: the slave's writer blocks");
 	send(0, "\x11");
 	expect(0, "held", 500, "XON: output resumes");
+	run_ms(20);
+	check(write(s, "more", 4) == 4, "XON: the slave's writer runs again");
+	expect(0, "more", 500, "XON: its bytes arrive");
 
 	// VSTOP/VSTART and IXANY follow the slave's termios
 	t.c_cc[VSTOP] = 'S'; t.c_cc[VSTART] = 'Q'; t.c_iflag |= IXANY;
 	tcsetattr(s, TCSANOW, &t);
 	run_ms(5);
-	send(0, "S");
 	if (write(s, "anyx", 4) != 4) {}
+	send(0, "S");
 	run_ms(30);
 	check(out[0].find("anyx") == std::string::npos, "VSTOP from termios stops output");
+	check(write(s, "z", 1) < 0 && errno == EAGAIN, "VSTOP from termios stops the slave");
 	send(0, "k");
 	expect(0, "anyx", 500, "IXANY: any byte restarts output");
 	usleep(20000);
 	check(read(s, b, sizeof b) == 1 && b[0] == 'k', "IXANY: the restarting byte is data");
+	run_ms(10);
+	check(write(s, "z", 1) == 1, "IXANY: the slave runs again");
+	expect(0, "z", 500, "IXANY: its byte arrives");
 	t.c_cc[VSTOP] = 0x13; t.c_cc[VSTART] = 0x11; t.c_iflag &= ~IXANY;
 	tcsetattr(s, TCSANOW, &t);
 
@@ -458,7 +536,8 @@ static void flow_tests(void)
 		}
 		check(still >= 100, "pty input full: vt-netd stops taking TX");
 		tx_byte(0, 0x11);
-		if (write(s, "late", 4) != 4) {}
+		run_ms(20);
+		check(write(s, "late", 4) == 4, "XON behind a full pty input restarts the slave");
 		expect(0, "late", 1000, "XON queued behind a full pty input restarts output");
 		for (int k = 0; k < 2000 && tx_wr[0] != (uint32_t)PW(0, VTN_P_TXRD); k++)
 		{
@@ -470,12 +549,15 @@ static void flow_tests(void)
 	}
 
 	// IXON off: DC3 is data, and clearing IXON while stopped restarts
-	send(0, "\x13");
 	if (write(s, "stuck?", 6) != 6) {}
+	send(0, "\x13");
 	run_ms(20);
+	check(write(s, "!", 1) < 0 && errno == EAGAIN, "XOFF before clearing IXON: the slave is stopped");
 	t.c_iflag &= ~IXON;
 	tcsetattr(s, TCSANOW, &t);
 	expect(0, "stuck?", 500, "clearing IXON while stopped restarts output");
+	run_ms(10);
+	check(write(s, "!", 1) == 1, "clearing IXON restarts the slave");
 	send(0, "\x13");
 	if (write(s, "free", 4) != 4) {}
 	expect(0, "free", 500, "-ixon: DC3 does not stop output");
@@ -494,8 +576,8 @@ static void flow_tests(void)
 	t.c_iflag |= IXON;
 	tcsetattr(s, TCSANOW, &t);
 	run_ms(20);
-	send(0, "\x13");
 	if (write(s, "after-close", 11) != 11) {}
+	send(0, "\x13");
 	run_ms(20);
 	close(s);
 	run_ms(50);
@@ -506,6 +588,26 @@ static void flow_tests(void)
 	if (write(s, "quick", 5) != 5) {}
 	close(s);
 	expect(0, "quick", 500, "write and close at once: the bytes arrive");
+
+	// A slave closed while stopped is restarted for the next writer.
+	s = open(link.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+	tcgetattr(s, &t);
+	t.c_iflag |= IXON;
+	tcsetattr(s, TCSANOW, &t);
+	run_ms(20);
+	send(0, "\x13");
+	run_ms(20);
+	check(write(s, "x", 1) < 0 && errno == EAGAIN, "XOFF stops the slave");
+	close(s);
+	run_ms(20);
+	s = open(link.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+	check(write(s, "reopen", 6) == 6, "reopened under XOFF: the slave is not left stopped");
+	send(0, "\x11");
+	expect(0, "reopen", 500, "XON: the new writer's bytes arrive");
+	close(s);
+	run_ms(20);
+
+	lead_tests(link);
 
 	// dial-out, &K4 (default): the same flood from a raw TCP host
 	int l = lst(base + 20);
