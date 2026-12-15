@@ -364,6 +364,7 @@ What the firmware writes to the video gate array.
 | 7FD0 | `f(7003)`, 47h default; 7003 (0Ah-32h) is stepped by a key handler (5:AA03) | 00h | [V] |
 | VID_CTL b7 / b6 / b0 | 29h.2 / overscan (7004 b5) / !29h.2; VT525: b7 = NVR 7100 b2 | | [V] 0:BFDF |
 | DECSNLS 26/42/53 | Row format (7FB8, 7FB9) and line table only; 7FA4-7FA7 rewritten unchanged | | [V] run520 |
+| DECSCNM | 7FB8 b6 (7FBC b6, lower window; 0:C26E from X:xx03 b4); no cell rewritten | The same; 7FB9 = a nibble of X:7011 (text colours 70h): high, low with DECSCNM, 0 while 7001 b3 is clear (0:C29A) | [V] run520, run525 |
 
 **Reading** [I]:
 
@@ -383,6 +384,12 @@ What the firmware writes to the video gate array.
 **Core.** One raster, 1133 x 531 with 480 active, for both. The 432-line
 format is not shifted (VID_CTL b6/b7, 7FA4-7FA7 ignored). The VT525's T0
 is its own 1238-dot divider (35.00 kHz).
+
+**DECSCNM** [I]. Row format b6 reverses every cell of its window, as
+attribute 20h does; the border stays background, as on the VT420. On the
+VT525 lit pixels take the cell's background colour: VT-Rex's README
+screenshot (a real VT525) shows SGR 44 cloud glyphs as colour-4 outlines
+on the colour-7 screen, with no box. 7FB9 is not modelled.
 
 **Open.** The VT525 raster (1145 x about 526) and the unframed 24-line
 shift. Settled by: VT525 hsync on a scope; a VT520 photo or capture framed

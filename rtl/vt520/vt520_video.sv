@@ -45,8 +45,8 @@ module vt520_video (
 	// registers (7F80 + offset)
 	input  logic [7:0]  r_ctl,      // 31 VID_CTL: b1 line-table half, b3 blink phase
 	input  logic [7:0]  r_fmt,      // 32 VID_FMT: b7:4 underline line, b3 132 cols, b2:1 session, b0 lower window
-	input  logic [7:0]  r_rf1,      // 38 row format, upper window; b5 attribute b7 = dim, not bold
-	input  logic [7:0]  r_rf2,      // 3C row format, lower window; b5 as r_rf1
+	input  logic [7:0]  r_rf1,      // 38 row format, upper window; b5 attribute b7 = dim, not bold; b6 screen reverse
+	input  logic [7:0]  r_rf2,      // 3C row format, lower window; b5, b6 as r_rf1
 	input  logic [1:0]  r_bbs,      // 3E, 3A b0 (lower, upper window): blink and dim shade the background too
 	input  logic [7:0]  r_ssc,      // 4A smooth-scroll offset - 1 (b4:0)
 	input  logic [7:0]  r_scrb,     // 4B region end + 1
@@ -424,6 +424,8 @@ module vt520_video (
 	wire  [7:0] fc_x = v_dw ? {fcol[7:1], 1'b0} : fcol;
 	// Set-Up draws unavailable items with attribute b7 and sets row format b5
 	wire        dim_m = !vt510 && (v_low ? r_rf2[5] : r_rf1[5]);
+	// DECSCNM: every cell of the window drawn as if reversed (VT525: pixels on take the background colour)
+	wire        srev = !vt510 && (v_low ? r_rf2[6] : r_rf1[6]);
 	// VT525 shade groups: +10h blink phase, +20h dim, +40h lower window's map
 	wire  [1:0] shade = {cb_q[15] && dim_m, cb_q[14] && r_ctl[3]};
 	always_comb begin
@@ -452,7 +454,7 @@ module vt520_video (
 				f_sft <= sft520;
 				f_fg <= {v_low, shade, cb_q[24:21]};
 				f_bg <= {v_low, r_bbs[v_low] ? shade : 2'b00, cb_q[20:17]};
-				f_odd <= (sc510 || sft520) ? cb_q[0] : slot_c[0]; f_bold <= cb_q[15] && !dim_m; f_dim <= cb_q[15] && dim_m; f_ulx <= cb_q[12] && v_ul; f_rev <= cb_q[13];
+				f_odd <= (sc510 || sft520) ? cb_q[0] : slot_c[0]; f_bold <= cb_q[15] && !dim_m; f_dim <= cb_q[15] && dim_m; f_ulx <= cb_q[12] && v_ul; f_rev <= cb_q[13] ^ srev;
 				pool_b <= sc510 ? {4'b0101, ln510[5:0], cb_q[6:0]}
 				        // VT510 132 columns: glyph n at line ((n >> 7) + 2) * 16 + L, byte n & 7Fh
 				        : vt510 && c132 ? {3'b011, {cb_q[18:17], cb_q[7]} + 3'd2, v_L, cb_q[6:0]}
@@ -536,5 +538,5 @@ module vt520_video (
 
 	logic unused;
 	assign unused = ^{r_ctl[7:4], r_ctl[2], r_ctl[0], r_ssc[7:5], blt_cmd[7:6], blt_cmd[3:2], o_ce[7:3],
-	                  r_rf1[7:6], r_rf1[4], r_rf2[7:6], r_rf2[4], ys[1:0], yd[1:0], b_rh[0], lt_q[1:0], cb_q[10]};
+	                  r_rf1[7], r_rf1[4], r_rf2[7], r_rf2[4], ys[1:0], yd[1:0], b_rh[0], lt_q[1:0], cb_q[10]};
 endmodule
